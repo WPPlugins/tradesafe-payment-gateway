@@ -2,6 +2,14 @@ Changelog
 
 All notable changes to this project will be documented in this file.
 
+1.0.1 (2021-06-11)
+
+Bug Fixes
+
+-   Updated plugin info and links for final release (74c9a6)
+
+------------------------------------------------------------------------
+
 1.0.0 (2021-06-08)
 
 Features
