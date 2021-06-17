@@ -2,6 +2,15 @@ Changelog
 
 All notable changes to this project will be documented in this file.
 
+1.0.3 (2021-06-17)
+
+Bug Fixes
+
+-   Updated exclude list to fix issue where not all files are deployed
+    wordpress.org (18caec)
+
+------------------------------------------------------------------------
+
 1.0.2 (2021-06-14)
 
 ------------------------------------------------------------------------
