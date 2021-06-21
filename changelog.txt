@@ -2,6 +2,14 @@ Changelog
 
 All notable changes to this project will be documented in this file.
 
+1.0.5 (2021-06-21)
+
+Bug Fixes
+
+-   Don’t call wp_die if api connection fails (d48f88)
+
+------------------------------------------------------------------------
+
 1.0.4 (2021-06-17)
 
 Bug Fixes
