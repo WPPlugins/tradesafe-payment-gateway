@@ -2,6 +2,15 @@ Changelog
 
 All notable changes to this project will be documented in this file.
 
+1.2.1 (2021-06-30)
+
+Bug Fixes
+
+-   Updated tradesafe php client to support tokens without id numbers
+    (c4e65c)
+
+------------------------------------------------------------------------
+
 1.2.0 (2021-06-30)
 
 Features
