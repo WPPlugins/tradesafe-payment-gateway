@@ -2,6 +2,14 @@ Changelog
 
 All notable changes to this project will be documented in this file.
 
+1.2.4 (2021-07-14)
+
+Bug Fixes
+
+-   Improved error handeling when client details are invalid (3a2e3d)
+
+------------------------------------------------------------------------
+
 1.2.3 (2021-07-14)
 
 Bug Fixes

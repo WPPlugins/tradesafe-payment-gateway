@@ -3,7 +3,7 @@
  * Plugin Name: TradeSafe Payment Gateway
  * Plugin URI: https://developer.tradesafe.co.za/docs/1.1/plugins/woocommerce
  * Description: Process payments using the TradeSafe as a payments provider.
- * Version: 1.2.3
+ * Version: 1.2.4
  * Author: TradeSafe Escrow
  * Author URI: https://www.tradesafe.co.za
  * Text Domain: tradesafe-payment-gateway
@@ -28,7 +28,7 @@ function woocommerce_tradesafe_init() {
 		return;
 	}
 
-	define( 'WC_GATEWAY_TRADESAFE_VERSION', '1.2.3' );
+	define( 'WC_GATEWAY_TRADESAFE_VERSION', '1.2.4' );
 
 	$autoloader = dirname( __DIR__ ) . DIRECTORY_SEPARATOR . plugin_basename( __DIR__ ) . '/vendor/autoload.php';
 
@@ -143,11 +143,13 @@ function tradesafe_api_client() {
 	} catch ( Exception $e ) {
 		if ( defined( 'WP_DEBUG' ) && WP_DEBUG === true ) {
 		    // phpcs:disable WordPress.PHP.DevelopmentFunctions.error_log_error_log
-			error_log( 'TradeSafe: ERROR: ' . $e->getMessage() );
+			error_log( 'TradeSafe Error: ' . $e->getMessage() );
             // phpcs:enable WordPress.PHP.DevelopmentFunctions.error_log_error_log
 		}
 
-		return null;
+		return array(
+			'error' => 'TradeSafe Error: ' . $e->getMessage(),
+		);
 	}
 
 	return $client;
