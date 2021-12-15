@@ -2,6 +2,20 @@ Changelog
 
 All notable changes to this project will be documented in this file.
 
+2.0.0 (2021-12-14)
+
+Features
+
+-   Added new acceptance process (c28975)
+-   Allow checkout without needing an account (e02f6c)
+
+Bug Fixes
+
+-   Ensure transaction id is saved to order meta data before redirect
+    (550e89)
+
+------------------------------------------------------------------------
+
 1.2.5 (2021-08-12)
 
 Bug Fixes

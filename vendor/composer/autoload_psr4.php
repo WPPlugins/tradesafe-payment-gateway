@@ -7,7 +7,7 @@ $baseDir = dirname($vendorDir);
 
 return array(
     'TradeSafe\\WooCommerce\\' => array($baseDir . '/src'),
-    'TradeSafe\\Api\\' => array($vendorDir . '/tradesafe/api/src'),
+    'TradeSafe\\Helpers\\' => array($baseDir . '/helpers'),
     'TradeSafe\\' => array($vendorDir . '/tradesafe/src'),
     'Symfony\\Polyfill\\Php80\\' => array($vendorDir . '/symfony/polyfill-php80'),
     'Psr\\Http\\Message\\' => array($vendorDir . '/psr/http-message/src', $vendorDir . '/psr/http-factory/src'),

@@ -4,7 +4,7 @@
 
 namespace Composer\Autoload;
 
-class ComposerStaticInit7226ff6b338593fe281fddb082e7db29
+class ComposerStaticInitf572bb0ab4f97c65ac8b700312ed1fab
 {
     public static $files = array (
         '7b11c4dc42b3b3023073cb14e519683c' => __DIR__ . '/..' . '/ralouphie/getallheaders/src/getallheaders.php',
@@ -17,7 +17,7 @@ class ComposerStaticInit7226ff6b338593fe281fddb082e7db29
         'T' => 
         array (
             'TradeSafe\\WooCommerce\\' => 22,
-            'TradeSafe\\Api\\' => 14,
+            'TradeSafe\\Helpers\\' => 18,
             'TradeSafe\\' => 10,
         ),
         'S' => 
@@ -47,9 +47,9 @@ class ComposerStaticInit7226ff6b338593fe281fddb082e7db29
         array (
             0 => __DIR__ . '/../..' . '/src',
         ),
-        'TradeSafe\\Api\\' => 
+        'TradeSafe\\Helpers\\' => 
         array (
-            0 => __DIR__ . '/..' . '/tradesafe/api/src',
+            0 => __DIR__ . '/../..' . '/helpers',
         ),
         'TradeSafe\\' => 
         array (
@@ -101,9 +101,9 @@ class ComposerStaticInit7226ff6b338593fe281fddb082e7db29
     public static function getInitializer(ClassLoader $loader)
     {
         return \Closure::bind(function () use ($loader) {
-            $loader->prefixLengthsPsr4 = ComposerStaticInit7226ff6b338593fe281fddb082e7db29::$prefixLengthsPsr4;
-            $loader->prefixDirsPsr4 = ComposerStaticInit7226ff6b338593fe281fddb082e7db29::$prefixDirsPsr4;
-            $loader->classMap = ComposerStaticInit7226ff6b338593fe281fddb082e7db29::$classMap;
+            $loader->prefixLengthsPsr4 = ComposerStaticInitf572bb0ab4f97c65ac8b700312ed1fab::$prefixLengthsPsr4;
+            $loader->prefixDirsPsr4 = ComposerStaticInitf572bb0ab4f97c65ac8b700312ed1fab::$prefixDirsPsr4;
+            $loader->classMap = ComposerStaticInitf572bb0ab4f97c65ac8b700312ed1fab::$classMap;
 
         }, null, ClassLoader::class);
     }

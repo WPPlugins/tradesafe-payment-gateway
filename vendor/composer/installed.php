@@ -1,7 +1,7 @@
 <?php return array(
     'root' => array(
-        'pretty_version' => '1.2.5',
-        'version' => '1.2.5.0',
+        'pretty_version' => '2.0.0',
+        'version' => '2.0.0.0',
         'type' => 'wordpress-plugin',
         'install_path' => __DIR__ . '/../../',
         'aliases' => array(),
@@ -127,20 +127,9 @@
             'reference' => '1100343ed1a92e3a38f9ae122fc0eb21602547be',
             'dev_requirement' => false,
         ),
-        'tradesafe/api' => array(
-            'pretty_version' => 'dev-master',
-            'version' => 'dev-master',
-            'type' => 'library',
-            'install_path' => __DIR__ . '/../tradesafe/api',
-            'aliases' => array(
-                0 => '9999999-dev',
-            ),
-            'reference' => '3dd8a75eeaf6e85a281f9bbf5a0b67c74677b871',
-            'dev_requirement' => false,
-        ),
         'tradesafe/woocommerce-gateway' => array(
-            'pretty_version' => '1.2.5',
-            'version' => '1.2.5.0',
+            'pretty_version' => '2.0.0',
+            'version' => '2.0.0.0',
             'type' => 'wordpress-plugin',
             'install_path' => __DIR__ . '/../../',
             'aliases' => array(),
