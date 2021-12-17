@@ -3,14 +3,14 @@
  * Plugin Name: TradeSafe Payment Gateway
  * Plugin URI: https://developer.tradesafe.co.za/docs/1.2/plugins/woocommerce
  * Description: Process payments using the TradeSafe as a payments provider.
- * Version: 2.0.3
+ * Version: 2.0.4
  * Author: TradeSafe Escrow
  * Author URI: https://www.tradesafe.co.za
  * Text Domain: tradesafe-payment-gateway
  * Requires at least: 5.5
  * Requires PHP: 7.4
  * Tested up to: 5.8
- * WC tested up to: 5.6
+ * WC tested up to: 6.0
  * WC requires at least: 4.6
  *
  * @package TradeSafe Payment Gateway
@@ -28,7 +28,7 @@ function woocommerce_tradesafe_init() {
 		return;
 	}
 
-	define( 'WC_GATEWAY_TRADESAFE_VERSION', '2.0.3' );
+	define( 'WC_GATEWAY_TRADESAFE_VERSION', '2.0.4' );
 	define( 'TRADESAFE_PAYMENT_GATEWAY_BASE_DIR', untrailingslashit( plugin_dir_url( __FILE__ ) ) );
 
 	$autoloader = dirname( __DIR__ ) . DIRECTORY_SEPARATOR . plugin_basename( __DIR__ ) . '/vendor/autoload.php';
@@ -56,8 +56,6 @@ function woocommerce_tradesafe_init() {
 		$settings['processing_fee']  = get_option( 'tradesafe_transaction_fee_allocation' );
 		$settings['commission']      = get_option( 'tradesafe_transaction_fee', null );
 		$settings['commission_type'] = get_option( 'tradesafe_transaction_fee_type', null );
-
-		$settings['buyers_accept'] = get_option( 'tradesafe_accept_transaction', null ) ? 'yes' : 'no';
 
 		update_option( 'woocommerce_tradesafe_settings', apply_filters( 'woocommerce_settings_api_sanitized_fields_tradesafe', $settings ), 'yes' );
 	}
