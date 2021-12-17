@@ -2,6 +2,14 @@ Changelog
 
 All notable changes to this project will be documented in this file.
 
+2.0.3 (2021-12-17)
+
+Bug Fixes
+
+-   Improved error handeling (d1fad8)
+
+------------------------------------------------------------------------
+
 2.0.2 (2021-12-17)
 
 Bug Fixes
