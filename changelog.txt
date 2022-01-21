@@ -2,6 +2,15 @@ Changelog
 
 All notable changes to this project will be documented in this file.
 
+2.1.3 (2022-01-11)
+
+Bug Fixes
+
+-   Added optional validation to organisation details to ensure basic
+    details are captured (59662e)
+
+------------------------------------------------------------------------
+
 2.1.2 (2022-01-10)
 
 Bug Fixes
