@@ -3,14 +3,14 @@
  * Plugin Name: TradeSafe Payment Gateway
  * Plugin URI: https://developer.tradesafe.co.za/docs/1.2/plugins/woocommerce
  * Description: Process payments using the TradeSafe as a payments provider.
- * Version: 2.1.3
+ * Version: 2.2.0
  * Author: TradeSafe Escrow
  * Author URI: https://www.tradesafe.co.za
  * Text Domain: tradesafe-payment-gateway
  * Requires at least: 5.5
  * Requires PHP: 7.4
- * Tested up to: 5.8
- * WC tested up to: 6.0
+ * Tested up to: 5.9
+ * WC tested up to: 6.1
  * WC requires at least: 4.6
  *
  * @package TradeSafe Payment Gateway
@@ -28,7 +28,7 @@ function woocommerce_tradesafe_init() {
 		return;
 	}
 
-	define( 'WC_GATEWAY_TRADESAFE_VERSION', '2.1.3' );
+	define( 'WC_GATEWAY_TRADESAFE_VERSION', '2.2.0' );
 	define( 'TRADESAFE_PAYMENT_GATEWAY_BASE_DIR', untrailingslashit( plugin_dir_url( __FILE__ ) ) );
 
 	$autoloader = dirname( __DIR__ ) . DIRECTORY_SEPARATOR . plugin_basename( __DIR__ ) . '/vendor/autoload.php';
@@ -61,6 +61,7 @@ function woocommerce_tradesafe_init() {
 	}
 
 	require_once plugin_basename( 'src/class-tradesafe.php' );
+	require_once plugin_basename( 'src/class-tradesafedokan.php' );
 	require_once plugin_basename( 'src/class-tradesafeprofile.php' );
 	require_once plugin_basename( 'src/class-wc-gateway-tradesafe.php' );
 	require_once plugin_basename( 'helpers/class-tradesafeapiclient.php' );
@@ -72,6 +73,7 @@ function woocommerce_tradesafe_init() {
 add_action( 'plugins_loaded', 'woocommerce_tradesafe_init', 0 );
 add_action( 'init', array( 'TradeSafe', 'init' ) );
 add_action( 'init', array( 'TradeSafeProfile', 'init' ) );
+add_action( 'init', array( 'TradeSafeDokan', 'init' ) );
 
 /**
  * Add action links to the entry on the plugin page.
@@ -229,4 +231,19 @@ function tradesafe_commission_value(): string {
 	}
 
 	return get_option( 'tradesafe_transaction_fee' );
+}
+
+/**
+ * Create meta key based on environment.
+ *
+ * @return string
+ */
+function tradesafe_token_meta_key(): string {
+	$meta_key = 'tradesafe_token_id';
+
+	if ( tradesafe_is_prod() ) {
+		$meta_key = 'tradesafe_prod_token_id';
+	}
+
+	return $meta_key;
 }

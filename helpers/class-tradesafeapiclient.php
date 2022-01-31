@@ -256,6 +256,7 @@ class TradeSafeApiClient {
 				'id',
 				'name',
 				'reference',
+				'balance',
 				( new Query( 'user' ) )
 				->setSelectionSet(
 					array(
@@ -264,6 +265,8 @@ class TradeSafeApiClient {
 						'email',
 						'mobile',
 						'idNumber',
+						'idType',
+						'idCountry',
 					)
 				),
 				( new Query( 'organization' ) )
@@ -299,7 +302,7 @@ class TradeSafeApiClient {
 		}
 	}
 
-	public function createToken( $user, $organization = null, $bankAccount = null ) {
+	public function createToken( $user, $organization = null, $bankAccount = null, $payout_interval = 'IMMEDIATE' ) {
 		$gql = ( new Mutation( 'tokenCreate' ) );
 
 		if ( isset( $user['idNumber'] ) ) {
@@ -366,6 +369,15 @@ class TradeSafeApiClient {
 			);
 		}
 
+		$input .= sprintf(
+			'settings: {
+             payout: {
+                interval: %s
+             }
+		 }',
+			$payout_interval
+		);
+
 		$input = '{' . $input . '}';
 
 		$gql->setArguments( array( 'input' => new RawObject( $input ) ) );
@@ -375,6 +387,7 @@ class TradeSafeApiClient {
 				'id',
 				'name',
 				'reference',
+				'balance',
 				( new Query( 'user' ) )
 				->setSelectionSet(
 					array(
@@ -414,7 +427,7 @@ class TradeSafeApiClient {
 		return $result['tokenCreate'];
 	}
 
-	public function updateToken( $tokenId, $user, $organization = null, $bankAccount = null ) {
+	public function updateToken( $tokenId, $user, $organization = null, $bankAccount = null, $payout_interval = 'IMMEDIATE' ) {
 		$gql = ( new Mutation( 'tokenUpdate' ) );
 
 		$input = sprintf(
@@ -466,6 +479,15 @@ class TradeSafeApiClient {
 			);
 		}
 
+		$input .= sprintf(
+			'settings: {
+             payout: {
+                interval: %s
+             }
+		 }',
+			$payout_interval
+		);
+
 		$input = '{' . $input . '}';
 
 		$gql->setArguments(
@@ -480,6 +502,7 @@ class TradeSafeApiClient {
 				'id',
 				'name',
 				'reference',
+				'balance',
 				( new Query( 'user' ) )
 				->setSelectionSet(
 					array(
@@ -904,5 +927,21 @@ class TradeSafeApiClient {
 		$result   = $response->getData();
 
 		return $result['allocationAcceptDelivery'];
+	}
+
+	public function tokenAccountWithdraw( $id, $value ) {
+		$gql = ( new Mutation( 'tokenAccountWithdraw' ) );
+
+		$gql->setArguments(
+			array(
+				'id'    => $id,
+				'value' => $value,
+			)
+		);
+
+		$response = $this->client->runQuery( $gql, true );
+		$result   = $response->getData();
+
+		return $result['tokenAccountWithdraw'];
 	}
 }

@@ -2,6 +2,18 @@ Changelog
 
 All notable changes to this project will be documented in this file.
 
+2.2.0 (2022-01-31)
+
+Features
+
+-   Added withdraw support for dokan (a88689)
+
+Bug Fixes
+
+-   Set tokens to payout on a montly basis (0d27ad)
+
+------------------------------------------------------------------------
+
 2.1.3 (2022-01-11)
 
 Bug Fixes
