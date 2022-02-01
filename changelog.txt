@@ -2,6 +2,14 @@ Changelog
 
 All notable changes to this project will be documented in this file.
 
+2.2.1 (2022-02-01)
+
+Bug Fixes
+
+-   Do not disable updates for products if user is admin (776f09)
+
+------------------------------------------------------------------------
+
 2.2.0 (2022-01-31)
 
 Features
