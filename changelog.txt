@@ -2,6 +2,15 @@ Changelog
 
 All notable changes to this project will be documented in this file.
 
+2.2.3 (2022-02-09)
+
+Bug Fixes
+
+-   Changed how the existence of data is validated when creating a token
+    (f6f603)
+
+------------------------------------------------------------------------
+
 2.2.2 (2022-02-07)
 
 Bug Fixes
