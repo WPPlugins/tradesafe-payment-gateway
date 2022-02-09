@@ -2,6 +2,14 @@ Changelog
 
 All notable changes to this project will be documented in this file.
 
+2.2.2 (2022-02-07)
+
+Bug Fixes
+
+-   Added additional validation to order state transisions (eee15e)
+
+------------------------------------------------------------------------
+
 2.2.1 (2022-02-01)
 
 Bug Fixes
