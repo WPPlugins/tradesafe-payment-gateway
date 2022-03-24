@@ -3,7 +3,7 @@
  * Plugin Name: TradeSafe Payment Gateway
  * Plugin URI: https://developer.tradesafe.co.za/docs/1.2/plugins/woocommerce
  * Description: Process payments using the TradeSafe as a payments provider.
- * Version: 2.2.3
+ * Version: 2.3.0
  * Author: TradeSafe Escrow
  * Author URI: https://www.tradesafe.co.za
  * Text Domain: tradesafe-payment-gateway
@@ -28,7 +28,7 @@ function woocommerce_tradesafe_init() {
 		return;
 	}
 
-	define( 'WC_GATEWAY_TRADESAFE_VERSION', '2.2.3' );
+	define( 'WC_GATEWAY_TRADESAFE_VERSION', '2.3.0' );
 	define( 'TRADESAFE_PAYMENT_GATEWAY_BASE_DIR', untrailingslashit( plugin_dir_url( __FILE__ ) ) );
 
 	$autoloader = dirname( __DIR__ ) . DIRECTORY_SEPARATOR . plugin_basename( __DIR__ ) . '/vendor/autoload.php';
@@ -110,7 +110,7 @@ add_filter( 'plugin_action_links_' . plugin_basename( __FILE__ ), 'woocommerce_t
 function tradesafe_payment_gateway_plugin_row_meta( array $links, string $file ): array {
 	if ( strpos( $file, 'tradesafe-payment-gateway.php' ) !== false ) {
 		$new_links = array(
-			'<a href="https://developer.tradesafe.co.za/docs/1.1/plugins/woocommerce">' . __( 'Docs', 'tradesafe-payment-gateway' ) . '</a>',
+			'<a href="https://developer.tradesafe.co.za/docs/1.2/plugins/woocommerce">' . __( 'Docs', 'tradesafe-payment-gateway' ) . '</a>',
 			'<a href="https://www.tradesafe.co.za/support/">' . __( 'Support', 'tradesafe-payment-gateway' ) . '</a>',
 		);
 
@@ -156,6 +156,10 @@ function tradesafe_is_prod(): bool {
  */
 function tradesafe_is_marketplace(): bool {
 	$settings = get_option( 'woocommerce_tradesafe_settings', array() );
+
+	if ( tradesafe_has_dokan() ) {
+		return true;
+	}
 
 	if ( isset( $settings['is_marketplace'] ) ) {
 		return 'yes' === $settings['is_marketplace'];
@@ -234,7 +238,7 @@ function tradesafe_commission_value(): string {
 }
 
 /**
- * Create meta key based on environment.
+ * Set meta key based on environment.
  *
  * @return string
  */
@@ -246,4 +250,47 @@ function tradesafe_token_meta_key(): string {
 	}
 
 	return $meta_key;
+}
+
+/**
+ * Get or create token ID for user.
+ *
+ * @param int $user_id
+ * @return string
+ * @throws Exception
+ */
+function tradesafe_get_token_id( int $user_id ): string {
+	$token = get_user_meta( $user_id, tradesafe_token_meta_key(), true );
+
+	if ( ! empty( $token ) ) {
+		return $token;
+	}
+
+	// If Token was not found for user create one and return the id
+	$client   = new \TradeSafe\Helpers\TradeSafeApiClient();
+	$settings = get_option( 'woocommerce_tradesafe_settings', array() );
+
+	$customer = new WC_Customer( $user_id );
+
+	$payout_interval = 'IMMEDIATE';
+
+	if ( isset( $settings['payout_method'] ) ) {
+		$payout_interval = $settings['payout_method'];
+	}
+
+	$token_data = $client->createToken(
+		array(
+			'givenName'  => $customer->get_first_name(),
+			'familyName' => $customer->get_last_name(),
+			'email'      => $customer->get_email(),
+			'mobile'     => $customer->get_billing_phone(),
+		),
+		null,
+		null,
+		$payout_interval
+	);
+
+	$customer->update_meta_data( tradesafe_token_meta_key(), sanitize_text_field( $token_data['id'] ) );
+
+	return sanitize_text_field( $token_data['id'] );
 }
