@@ -2,6 +2,14 @@ Changelog
 
 All notable changes to this project will be documented in this file.
 
+2.3.2 (2022-04-07)
+
+Bug Fixes
+
+-   Removed old incomplete account messages (15880f)
+
+------------------------------------------------------------------------
+
 ## 2.3.1 (2022-03-24)
 
 2.3.0 (2022-03-24)
