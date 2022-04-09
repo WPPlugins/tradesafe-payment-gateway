@@ -3,7 +3,7 @@
  * Plugin Name: TradeSafe Payment Gateway
  * Plugin URI: https://developer.tradesafe.co.za/docs/1.2/plugins/woocommerce
  * Description: Process payments using the TradeSafe as a payments provider.
- * Version: 2.3.2
+ * Version: 2.3.3
  * Author: TradeSafe Escrow
  * Author URI: https://www.tradesafe.co.za
  * Text Domain: tradesafe-payment-gateway
@@ -28,7 +28,7 @@ function woocommerce_tradesafe_init() {
 		return;
 	}
 
-	define( 'WC_GATEWAY_TRADESAFE_VERSION', '2.3.2' );
+	define( 'WC_GATEWAY_TRADESAFE_VERSION', '2.3.3' );
 	define( 'TRADESAFE_PAYMENT_GATEWAY_BASE_DIR', untrailingslashit( plugin_dir_url( __FILE__ ) ) );
 
 	$autoloader = dirname( __DIR__ ) . DIRECTORY_SEPARATOR . plugin_basename( __DIR__ ) . '/vendor/autoload.php';
@@ -185,11 +185,21 @@ function tradesafe_has_dokan(): bool {
 function tradesafe_fee_allocation(): string {
 	$settings = get_option( 'woocommerce_tradesafe_settings', array() );
 
+    $fee_allocation = get_option( 'processing_fee', 'SELLER' );
+
 	if ( isset( $settings['processing_fee'] ) ) {
-		return $settings['processing_fee'];
+        $fee_allocation = $settings['processing_fee'];
 	}
 
-	return get_option( 'tradesafe_payout_fee', 'SELLER' );
+    // Check that valid value is set
+	switch ($fee_allocation) {
+        case "BUYER":
+        case "SELLER":
+        case "BUYER_SELLER":
+            return $fee_allocation;
+        default:
+            return 'SELLER';
+    }
 }
 
 /**

@@ -2,6 +2,14 @@ Changelog
 
 All notable changes to this project will be documented in this file.
 
+2.3.3 (2022-04-09)
+
+Bug Fixes
+
+-   Added check to ensure fee allocation is set correctly (036547)
+
+------------------------------------------------------------------------
+
 2.3.2 (2022-04-07)
 
 Bug Fixes
