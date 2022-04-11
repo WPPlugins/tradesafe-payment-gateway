@@ -2,6 +2,14 @@ Changelog
 
 All notable changes to this project will be documented in this file.
 
+2.3.5 (2022-04-11)
+
+Bug Fixes
+
+-   Changed how id for sub order post is retrieved (1db173)
+
+------------------------------------------------------------------------
+
 2.3.4 (2022-04-11)
 
 Bug Fixes
