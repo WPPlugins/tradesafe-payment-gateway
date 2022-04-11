@@ -3,7 +3,7 @@
  * Plugin Name: TradeSafe Payment Gateway
  * Plugin URI: https://developer.tradesafe.co.za/docs/1.2/plugins/woocommerce
  * Description: Process payments using the TradeSafe as a payments provider.
- * Version: 2.3.3
+ * Version: 2.3.4
  * Author: TradeSafe Escrow
  * Author URI: https://www.tradesafe.co.za
  * Text Domain: tradesafe-payment-gateway
@@ -28,7 +28,7 @@ function woocommerce_tradesafe_init() {
 		return;
 	}
 
-	define( 'WC_GATEWAY_TRADESAFE_VERSION', '2.3.3' );
+	define( 'WC_GATEWAY_TRADESAFE_VERSION', '2.3.4' );
 	define( 'TRADESAFE_PAYMENT_GATEWAY_BASE_DIR', untrailingslashit( plugin_dir_url( __FILE__ ) ) );
 
 	$autoloader = dirname( __DIR__ ) . DIRECTORY_SEPARATOR . plugin_basename( __DIR__ ) . '/vendor/autoload.php';
@@ -185,21 +185,21 @@ function tradesafe_has_dokan(): bool {
 function tradesafe_fee_allocation(): string {
 	$settings = get_option( 'woocommerce_tradesafe_settings', array() );
 
-    $fee_allocation = get_option( 'processing_fee', 'SELLER' );
+	$fee_allocation = get_option( 'processing_fee', 'SELLER' );
 
 	if ( isset( $settings['processing_fee'] ) ) {
-        $fee_allocation = $settings['processing_fee'];
+		$fee_allocation = $settings['processing_fee'];
 	}
 
-    // Check that valid value is set
-	switch ($fee_allocation) {
-        case "BUYER":
-        case "SELLER":
-        case "BUYER_SELLER":
-            return $fee_allocation;
-        default:
-            return 'SELLER';
-    }
+	// Check that valid value is set
+	switch ( $fee_allocation ) {
+		case 'BUYER':
+		case 'SELLER':
+		case 'BUYER_SELLER':
+			return $fee_allocation;
+		default:
+			return 'SELLER';
+	}
 }
 
 /**
@@ -288,17 +288,23 @@ function tradesafe_get_token_id( int $user_id ): string {
 		$payout_interval = $settings['payout_method'];
 	}
 
-	$token_data = $client->createToken(
-		array(
-			'givenName'  => $customer->get_first_name(),
-			'familyName' => $customer->get_last_name(),
-			'email'      => $customer->get_email(),
-			'mobile'     => $customer->get_billing_phone(),
-		),
-		null,
-		null,
-		$payout_interval
+	$user = array(
+		'givenName'  => $customer->get_first_name(),
+		'familyName' => $customer->get_last_name(),
+		'email'      => $customer->get_email(),
+		'mobile'     => $customer->get_billing_phone(),
 	);
+
+	try {
+		$token_data = $client->createToken(
+			$user,
+			null,
+			null,
+			$payout_interval
+		);
+	} catch ( \GraphQL\Exception\QueryError $e ) {
+		error_log( $e->getMessage() . ': ' . $e->getErrorDetails()['debugMessage'] ?? null, 3 );
+	}
 
 	$customer->update_meta_data( tradesafe_token_meta_key(), sanitize_text_field( $token_data['id'] ) );
 

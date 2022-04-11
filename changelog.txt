@@ -2,6 +2,15 @@ Changelog
 
 All notable changes to this project will be documented in this file.
 
+2.3.4 (2022-04-11)
+
+Bug Fixes
+
+-   Changed how data is validated when creating a token with basic
+    infomation (f89962)
+
+------------------------------------------------------------------------
+
 2.3.3 (2022-04-09)
 
 Bug Fixes
