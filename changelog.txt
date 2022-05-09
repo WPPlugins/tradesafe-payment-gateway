@@ -2,6 +2,15 @@ Changelog
 
 All notable changes to this project will be documented in this file.
 
+2.3.7 (2022-05-09)
+
+Bug Fixes
+
+-   Changed option title to reduce confusion (589b0b)
+-   Ensure that token metadata is properly saved (2dff6c)
+
+------------------------------------------------------------------------
+
 2.3.6 (2022-04-22)
 
 Bug Fixes
