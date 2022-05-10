@@ -2,6 +2,15 @@ Changelog
 
 All notable changes to this project will be documented in this file.
 
+2.4.0 (2022-05-10)
+
+Features
+
+-   Allow admin users to view basic tradesafe details when editing a
+    user (7887e2)
+
+------------------------------------------------------------------------
+
 2.3.7 (2022-05-09)
 
 Bug Fixes
