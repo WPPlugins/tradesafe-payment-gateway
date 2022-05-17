@@ -2,6 +2,15 @@ Changelog
 
 All notable changes to this project will be documented in this file.
 
+2.4.3 (2022-05-17)
+
+Bug Fixes
+
+-   Added extra debug information to error response when saving a token
+    while debug is set to true (4dd511)
+
+------------------------------------------------------------------------
+
 2.4.2 (2022-05-17)
 
 Bug Fixes
