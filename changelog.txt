@@ -2,6 +2,14 @@ Changelog
 
 All notable changes to this project will be documented in this file.
 
+2.4.2 (2022-05-17)
+
+Bug Fixes
+
+-   Removed vendor id from active payment methods function (31b96c)
+
+------------------------------------------------------------------------
+
 2.4.1 (2022-05-17)
 
 Bug Fixes
