@@ -4,11 +4,12 @@
 
 namespace Composer\Autoload;
 
-class ComposerStaticInit932224912f5bfc735f47de8677cf2ac4
+class ComposerStaticInitb6ec01b6bfd378083cdf051e12e4e072
 {
     public static $files = array (
         '7b11c4dc42b3b3023073cb14e519683c' => __DIR__ . '/..' . '/ralouphie/getallheaders/src/getallheaders.php',
         'c964ee0ededf28c96ebd9db5099ef910' => __DIR__ . '/..' . '/guzzlehttp/promises/src/functions_include.php',
+        '6e3fae29631ef280660b3cdad06f25a8' => __DIR__ . '/..' . '/symfony/deprecation-contracts/function.php',
         '37a3dc5111fe8f707ab4c132ef1dbc62' => __DIR__ . '/..' . '/guzzlehttp/guzzle/src/functions_include.php',
         'a4a119a56e50fbb293281d9a48007e0e' => __DIR__ . '/..' . '/symfony/polyfill-php80/bootstrap.php',
     );
@@ -93,6 +94,7 @@ class ComposerStaticInit932224912f5bfc735f47de8677cf2ac4
     public static $classMap = array (
         'Attribute' => __DIR__ . '/..' . '/symfony/polyfill-php80/Resources/stubs/Attribute.php',
         'Composer\\InstalledVersions' => __DIR__ . '/..' . '/composer/InstalledVersions.php',
+        'PhpToken' => __DIR__ . '/..' . '/symfony/polyfill-php80/Resources/stubs/PhpToken.php',
         'Stringable' => __DIR__ . '/..' . '/symfony/polyfill-php80/Resources/stubs/Stringable.php',
         'UnhandledMatchError' => __DIR__ . '/..' . '/symfony/polyfill-php80/Resources/stubs/UnhandledMatchError.php',
         'ValueError' => __DIR__ . '/..' . '/symfony/polyfill-php80/Resources/stubs/ValueError.php',
@@ -101,9 +103,9 @@ class ComposerStaticInit932224912f5bfc735f47de8677cf2ac4
     public static function getInitializer(ClassLoader $loader)
     {
         return \Closure::bind(function () use ($loader) {
-            $loader->prefixLengthsPsr4 = ComposerStaticInit932224912f5bfc735f47de8677cf2ac4::$prefixLengthsPsr4;
-            $loader->prefixDirsPsr4 = ComposerStaticInit932224912f5bfc735f47de8677cf2ac4::$prefixDirsPsr4;
-            $loader->classMap = ComposerStaticInit932224912f5bfc735f47de8677cf2ac4::$classMap;
+            $loader->prefixLengthsPsr4 = ComposerStaticInitb6ec01b6bfd378083cdf051e12e4e072::$prefixLengthsPsr4;
+            $loader->prefixDirsPsr4 = ComposerStaticInitb6ec01b6bfd378083cdf051e12e4e072::$prefixDirsPsr4;
+            $loader->classMap = ComposerStaticInitb6ec01b6bfd378083cdf051e12e4e072::$classMap;
 
         }, null, ClassLoader::class);
     }
