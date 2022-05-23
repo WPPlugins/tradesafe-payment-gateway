@@ -3,7 +3,7 @@
  * Plugin Name: TradeSafe Payment Gateway
  * Plugin URI: https://developer.tradesafe.co.za/docs/1.2/plugins/woocommerce
  * Description: Process payments using the TradeSafe as a payments provider.
- * Version: 2.4.5
+ * Version: 2.4.6
  * Author: TradeSafe Escrow
  * Author URI: https://www.tradesafe.co.za
  * Text Domain: tradesafe-payment-gateway
@@ -28,7 +28,7 @@ function woocommerce_tradesafe_init() {
 		return;
 	}
 
-	define( 'WC_GATEWAY_TRADESAFE_VERSION', '2.4.5' );
+	define( 'WC_GATEWAY_TRADESAFE_VERSION', '2.4.6' );
 	define( 'TRADESAFE_PAYMENT_GATEWAY_BASE_DIR', untrailingslashit( plugin_dir_url( __FILE__ ) ) );
 
 	$autoloader = dirname( __DIR__ ) . DIRECTORY_SEPARATOR . plugin_basename( __DIR__ ) . '/vendor/autoload.php';
@@ -289,10 +289,10 @@ function tradesafe_get_token_id( int $user_id ): string {
 	}
 
 	$user = array(
-		'givenName'  => $customer->get_first_name(),
-		'familyName' => $customer->get_last_name(),
+		'givenName'  => $customer->get_first_name() ?? null,
+		'familyName' => $customer->get_last_name() ?? null,
 		'email'      => $customer->get_email(),
-		'mobile'     => $customer->get_billing_phone(),
+		'mobile'     => $customer->get_billing_phone() ?? null,
 	);
 
 	try {
@@ -303,7 +303,8 @@ function tradesafe_get_token_id( int $user_id ): string {
 			$payout_interval
 		);
 	} catch ( \GraphQL\Exception\QueryError $e ) {
-		error_log( $e->getMessage() . ': ' . $e->getErrorDetails()['debugMessage'] ?? null, 3 );
+		$logger = wc_get_logger();
+		$logger->error( $e->getMessage() . ': ' . $e->getErrorDetails()['debugMessage'] ?? null, array( 'source' => 'tradesafe-payment-gateway' ) );
 	}
 
 	$customer->update_meta_data( tradesafe_token_meta_key(), sanitize_text_field( $token_data['id'] ) );

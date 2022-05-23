@@ -2,6 +2,14 @@ Changelog
 
 All notable changes to this project will be documented in this file.
 
+2.4.6 (2022-05-23)
+
+Bug Fixes
+
+-   Changed how errors are logged (1e8762)
+
+------------------------------------------------------------------------
+
 2.4.5 (2022-05-20)
 
 Bug Fixes
