@@ -2,6 +2,15 @@ Changelog
 
 All notable changes to this project will be documented in this file.
 
+2.4.7 (2022-07-18)
+
+Bug Fixes
+
+-   Allow callbacks to update orders with a failed status (be4489)
+-   Changed how plugin avalibility is checked (a798a1)
+
+------------------------------------------------------------------------
+
 2.4.6 (2022-05-23)
 
 Bug Fixes
