@@ -2,6 +2,15 @@ Changelog
 
 All notable changes to this project will be documented in this file.
 
+2.4.9 (2022-07-20)
+
+Bug Fixes
+
+-   Corrected issue where a vendor id is not loaded correctly when using
+    dokan (7d857d)
+
+------------------------------------------------------------------------
+
 2.4.8 (2022-07-20)
 
 Bug Fixes
