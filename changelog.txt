@@ -2,6 +2,15 @@ Changelog
 
 All notable changes to this project will be documented in this file.
 
+2.4.8 (2022-07-20)
+
+Bug Fixes
+
+-   Updated avalibility filter to verify order total or cart total
+    instead of both (22045c)
+
+------------------------------------------------------------------------
+
 2.4.7 (2022-07-18)
 
 Bug Fixes
