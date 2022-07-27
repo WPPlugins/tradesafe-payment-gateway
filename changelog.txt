@@ -2,6 +2,14 @@ Changelog
 
 All notable changes to this project will be documented in this file.
 
+2.4.10 (2022-07-27)
+
+Bug Fixes
+
+-   Changed how bank details checkbox is checked (9cf919)
+
+------------------------------------------------------------------------
+
 2.4.9 (2022-07-20)
 
 Bug Fixes
