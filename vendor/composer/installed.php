@@ -1,8 +1,8 @@
 <?php return array(
     'root' => array(
         'name' => 'tradesafe/woocommerce-gateway',
-        'pretty_version' => '2.4.11',
-        'version' => '2.4.11.0',
+        'pretty_version' => '2.5.0',
+        'version' => '2.5.0.0',
         'reference' => NULL,
         'type' => 'wordpress-plugin',
         'install_path' => __DIR__ . '/../../',
@@ -137,8 +137,8 @@
             'dev_requirement' => false,
         ),
         'tradesafe/woocommerce-gateway' => array(
-            'pretty_version' => '2.4.11',
-            'version' => '2.4.11.0',
+            'pretty_version' => '2.5.0',
+            'version' => '2.5.0.0',
             'reference' => NULL,
             'type' => 'wordpress-plugin',
             'install_path' => __DIR__ . '/../../',
