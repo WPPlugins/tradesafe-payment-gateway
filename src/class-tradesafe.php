@@ -20,8 +20,33 @@ class TradeSafe {
 		// Actions.
 
 		// add_action( 'woocommerce_cart_calculate_fees', array( 'TradeSafe', 'add_gateway_fee' ), PHP_INT_MAX );
-		add_action( 'woocommerce_order_status_completed', array( 'TradeSafe', 'complete_transaction' ), PHP_INT_MAX, 2 );
-		add_action( 'woocommerce_order_status_delivered', array( 'TradeSafe', 'complete_delivery' ), PHP_INT_MAX, 2 );
+		add_action(
+			'woocommerce_order_status_completed',
+			array(
+				'TradeSafe',
+				'complete_transaction',
+			),
+			PHP_INT_MAX,
+			2
+		);
+		add_action(
+			'woocommerce_order_status_completed_to_delivered',
+			array(
+				'TradeSafe',
+				'complete_delivery',
+			),
+			PHP_INT_MAX,
+			2
+		);
+		add_action(
+			'woocommerce_order_status_processing_to_delivered',
+			array(
+				'TradeSafe',
+				'complete_delivery',
+			),
+			PHP_INT_MAX,
+			2
+		);
 		add_action( 'woocommerce_order_status_refunded', array( 'TradeSafe', 'cancel_transaction' ), PHP_INT_MAX, 2 );
 		add_action( 'woocommerce_order_status_cancelled', array( 'TradeSafe', 'cancel_transaction' ), PHP_INT_MAX, 2 );
 		add_action( 'woocommerce_review_order_before_payment', array( 'TradeSafe', 'refresh_checkout' ) );
@@ -43,8 +68,8 @@ class TradeSafe {
 		add_filter( 'wc_order_statuses', array( 'TradeSafe', 'order_statuses' ), 20 );
 		add_filter( 'bulk_actions-edit-shop_order', array( 'TradeSafe', 'bulk_actions' ), 20 );
 
-		add_rewrite_rule( '^tradesafe/eft-details/([0-9]+)[/]?$', 'index.php?tradesafe=eft-details&order-id=$matches[1]', 'top' );
 		add_rewrite_rule( '^tradesafe/callback$', 'index.php?tradesafe=callback', 'top' );
+		add_rewrite_rule( '^tradesafe/verify-payment', 'index.php?tradesafe=verify-payment', 'top' );
 		add_rewrite_rule( '^tradesafe/unlink?$', 'index.php?tradesafe=unlink', 'top' );
 		add_action( 'parse_request', array( 'TradeSafe', 'parse_request' ) );
 
@@ -59,6 +84,11 @@ class TradeSafe {
 			'query_vars',
 			function ( $query_vars ) {
 				$query_vars[] = 'tradesafe';
+				$query_vars[] = 'action';
+				$query_vars[] = 'status';
+				$query_vars[] = 'method';
+				$query_vars[] = 'transactionId';
+				$query_vars[] = 'reference';
 				$query_vars[] = 'order-id';
 
 				return $query_vars;
@@ -82,6 +112,7 @@ class TradeSafe {
 	 * Set empty value to zero.
 	 *
 	 * @param mixed $value Option value.
+	 *
 	 * @return int|mixed
 	 */
 	public static function sanitize_boolean( $value ) {
@@ -96,6 +127,7 @@ class TradeSafe {
 	 * Check if a token is correcctly configured based on the users role.
 	 *
 	 * @param string $role the role to check.
+	 *
 	 * @return bool
 	 * @throws Exception
 	 */
@@ -116,7 +148,7 @@ class TradeSafe {
 
 				switch ( $role ) {
 					case 'seller':
-						if ( isset( $token_data['bankAccount']['accountNumber'] ) && '' !== $token_data['bankAccount']['accountNumber'] ) {
+						if ( isset( $token_data['valid'] ) ) {
 							$valid = true;
 						}
 						break;
@@ -127,7 +159,13 @@ class TradeSafe {
 						break;
 				}
 			} catch ( \Exception $e ) {
-				$valid = false;
+				error_log( $e->getMessage() );
+
+				return false;
+			} catch ( \Throwable $e ) {
+				error_log( $e->getMessage() );
+
+				return false;
 			}
 		}
 
@@ -143,8 +181,8 @@ class TradeSafe {
 			$options = get_option( 'dokan_selling', array() );
 
 			if ( 'on' === $options['order_status_change'] ) {
-				$options['order_status_change'] = 'off';
-				update_option( 'dokan_selling', $options );
+				// $options['order_status_change'] = 'off';
+				// update_option( 'dokan_selling', $options );
 			}
 		}
 
@@ -172,69 +210,214 @@ class TradeSafe {
 						);
 					}
 
-					$signature = $data['signature'];
-					unset( $data['signature'] );
-
-					$request = '';
-					foreach ( $data as $value ) {
-						$request .= $value;
-					}
-
-					$signature_check = hash_hmac( 'sha256', $request, get_option( 'tradesafe_client_id' ) );
-
 					// TODO: Change how signature check works.
-					if ( true ) {
-						$query = wc_get_orders(
-							array(
-								'meta_key'     => 'tradesafe_transaction_id',
-								'meta_value'   => $data['id'],
-								'meta_compare' => '=',
-							)
-						);
 
-						if ( ! isset( $query[0] ) ) {
-							wp_die(
-								'Invalid Transaction ID',
-								'An Error Occurred While Processing Callback',
-								array(
-									'code' => 400,
-								)
-							);
-						}
+					$order_key = substr( $data['reference'], 0, strpos( $data['reference'], '-' ) );
+					$order_id  = wc_get_order_id_by_order_key( $order_key );
+					$order     = wc_get_order( $order_id );
 
-						$order = $query[0];
-
-						if ( 'FUNDS_DEPOSITED' === $data['state'] ) {
-							$order->update_status( 'on-hold', __( 'Awaiting Manual EFT payment.', 'tradesafe-payment-gateway' ) );
-						}
-
-						if ( ( $order->has_status( 'on-hold' ) || $order->has_status( 'pending' ) || $order->has_status( 'failed' ) ) && 'FUNDS_RECEIVED' === $data['state'] ) {
-							$client = new \TradeSafe\Helpers\TradeSafeApiClient();
-
-							$transaction = $client->getTransaction( $order->get_meta( 'tradesafe_transaction_id', true ) );
-							$client->allocationStartDelivery( $transaction['allocations'][0]['id'] );
-
-							$order->update_status( 'processing', 'Funds have been received by TradeSafe.' );
-						}
-
-						if ( 'FUNDS_RELEASED' === $data['state'] ) {
-							$order->update_status( 'completed', 'Transaction Completed. Paying out funds to parties.' );
-						}
-
-						exit;
-					} else {
+					if ( empty( $order ) ) {
 						wp_die(
-							'Invalid Signature',
+							'Invalid Order Reference',
 							'An Error Occurred While Processing Callback',
 							array(
 								'code' => 400,
 							)
 						);
 					}
-					// Either exit is called or error is thrown.
-				case 'eft-details':
-					self::eft_details_page( $wp->query_vars['order-id'] );
-					break;
+
+					if ( 'FUNDS_DEPOSITED' === $data['state'] ) {
+						$order->update_status( 'on-hold', __( 'TradeSafe is awaiting for manual EFT payment.', 'tradesafe-payment-gateway' ) );
+
+						exit;
+					}
+
+					if ( 'FUNDS_RECEIVED' === $data['state'] ) {
+						$client = new \TradeSafe\Helpers\TradeSafeApiClient();
+
+						$transaction = $client->getTransaction( $order->get_meta( 'tradesafe_transaction_id', true ) );
+
+						if ( 'CREATED' === $transaction['allocations'][0]['state'] ) {
+							$client->allocationStartDelivery( $transaction['allocations'][0]['id'] );
+
+							$order->update_status( 'processing', 'TradeSafe has received the funds in full. You may begin delivery. For manual delivery - Select the state \'DELIVERED\' once delivery has been completed. If integrated with courier company - order status will be updated automatically (ensure a delay notification is configured in TradeSafe plugin settings).' );
+						}
+
+						exit;
+					}
+
+					if ( 'INITIATED' === $data['state'] ) {
+						$client = new \TradeSafe\Helpers\TradeSafeApiClient();
+
+						$transaction = $client->getTransaction( $order->get_meta( 'tradesafe_transaction_id', true ) );
+
+						if ( 'INITIATED' === $transaction['allocations'][0]['state'] ) {
+							if ( in_array(
+								$order->get_status(),
+								array(
+									'pending',
+									'on-hold',
+									'cancelled',
+									'refunded',
+									'failed',
+									'draft',
+									'completed',
+								)
+							) ) {
+								$order->update_status( 'processing', 'TradeSafe has received the funds in full. You may begin delivery. For manual delivery - Select the state \'DELIVERED\' once delivery has been completed. If integrated with courier company - order status will be updated automatically (ensure a delay notification is configured in TradeSafe plugin settings).' );
+							}
+						}
+
+						if ( 'DISPUTED' === $transaction['allocations'][0]['state'] ) {
+							if ( in_array(
+								$order->get_status(),
+								array(
+									'pending',
+									'processing',
+									'cancelled',
+									'refunded',
+									'failed',
+									'draft',
+									'completed',
+								)
+							) ) {
+								$order->update_status( 'on-hold', 'Buyer has disputed the transaction. Order placed on hold' );
+							}
+						}
+
+						exit;
+					}
+
+					if ( 'REFUNDED' === $data['state'] || 'ADMIN_REFUNDED' === $data['state'] ) {
+						$order->update_status( 'refunded', 'Transaction has been canceled and TradeSafe has refunded to buyer.' );
+
+						exit;
+					}
+
+					if ( 'DELIVERED' === $data['state'] ) {
+						if ( $order->get_status() !== 'completed' ) {
+							$order->update_status( 'completed', 'Hooray! Your customer has accepted the goods or services. TradeSafe will release the funds.' );
+						} else {
+							$order->add_order_note( __( 'Hooray! Your customer has accepted the goods or services. TradeSafe will release the funds.', 'tradesafe-payment-gateway' ) );
+						}
+
+						if ( tradesafe_has_dokan() ) {
+							$client      = new \TradeSafe\Helpers\TradeSafeApiClient();
+							$transaction = $client->getTransaction( $order->get_meta( 'tradesafe_transaction_id', true ) );
+
+							foreach ( $transaction['parties'] as $party ) {
+								if ( 'BENEFICIARY_MERCHANT' === $party['role'] && ! in_array( $party['settings']['payout']['interval'], array( 'ACCOUNT', 'WALLET' ), true ) ) {
+
+									$user = get_users(
+										array(
+											'meta_key'   => tradesafe_token_meta_key(),
+											'meta_value' => $party['details']['tokenId'],
+											'number'     => 1,
+										)
+									);
+
+									$vendor = reset( $user );
+
+									$withdraw = new \WeDevs\Dokan\Withdraw\Withdraw();
+
+									$withdraw
+										->set_user_id( $vendor->ID )
+										->set_amount( $party['calculation']['payout'] )
+										->set_date( dokan_current_datetime()->format( 'Y-m-d H:i:s' ) )
+										->set_status( dokan()->withdraw->get_status_code( 'approved' ) )
+										->set_method( 'tradesafe' )
+										->set_ip( dokan_get_client_ip() )
+										->set_note( 'Completed transaction: ' . $transaction['id'] );
+									$withdraw = $withdraw->save();
+
+									( new WeDevs\Dokan\Withdraw\Hooks() )->update_vendor_balance( $withdraw );
+								}
+							}
+						}
+						exit;
+					}
+
+					if ( 'FUNDS_RELEASED' === $data['state'] ) {
+						if ( $order->get_status() !== 'completed' ) {
+							$order->update_status( 'completed', __( 'Transaction is Complete. TradeSafe has released the funds to you (and other parties if applicable).', 'tradesafe-payment-gateway' ) );
+						} else {
+							$order->add_order_note( __( 'Transaction is Complete. TradeSafe has released the funds to you (and other parties if applicable).', 'tradesafe-payment-gateway' ) );
+						}
+						exit;
+					}
+
+					exit;
+				case 'verify-payment':
+					if ( empty( $wp->query_vars['reference'] ) || empty( $wp->query_vars['transactionId'] ) ) {
+						wp_safe_redirect( '/' );
+						exit;
+					}
+
+					preg_match( '/^(.*)-[0-9]{10}$/', $wp->query_vars['reference'], $matches );
+					$order_id = wc_get_order_id_by_order_key( $matches[1] );
+					$order    = wc_get_order( $order_id );
+
+					if ( in_array( $wp->query_vars['action'], array( 'failure', 'error', 'canceled' ) ) ) {
+						$pay_url = wc_get_endpoint_url( 'order-pay', $order_id, wc_get_checkout_url() );
+						$pay_url = add_query_arg(
+							array(
+								'pay_for_order' => 'true',
+								'key'           => $order->get_order_key(),
+							),
+							$pay_url
+						);
+						wp_safe_redirect( $pay_url );
+						exit;
+					}
+
+					if ( empty( $order ) || $order->get_meta( 'tradesafe_transaction_id', true ) !== $wp->query_vars['transactionId'] ) {
+						wp_safe_redirect( '/' );
+						exit;
+					}
+
+					$view_order_url = wc_get_endpoint_url( 'view-order', $order_id, get_permalink( get_option( 'woocommerce_myaccount_page_id' ) ) );
+
+					$settings = get_option( 'woocommerce_tradesafe_settings' );
+					if ( ! empty( $settings['success_redirect'] ) ) {
+						$view_order_url = get_site_url(
+							null,
+							str_replace(
+								array(
+									':orderId',
+									':orderKey',
+								),
+								array( $order_id, $order->get_order_key() ),
+								$settings['success_redirect']
+							)
+						);
+					}
+
+					if ( $order->get_status() === 'processing' ) {
+						wp_safe_redirect( $view_order_url );
+						exit;
+					}
+
+					$client      = new \TradeSafe\Helpers\TradeSafeApiClient();
+					$transaction = $client->getTransaction( $order->get_meta( 'tradesafe_transaction_id', true ) );
+
+					if ( in_array(
+						$transaction['state'],
+						array(
+							'FUNDS_DEPOSITED',
+							'FUNDS_RECEIVED',
+							'INITIATED',
+						)
+					) ) {
+						$order->update_status( 'processing', 'TradeSafe has received the funds in full. You may begin delivery. For manual delivery - Select the state \'DELIVERED\' once delivery has been completed. If integrated with courier company - order status will be updated automatically (ensure a delay notification is configured in TradeSafe plugin settings).' );
+
+						wp_safe_redirect( $view_order_url );
+						exit;
+					}
+
+					$view_orders_url = wc_get_endpoint_url( 'orders', '', get_permalink( get_option( 'woocommerce_myaccount_page_id' ) ) );
+
+					wp_safe_redirect( $view_orders_url );
+					exit;
 				case 'unlink':
 					$user = wp_get_current_user();
 
@@ -262,9 +445,9 @@ class TradeSafe {
 		$totals = WC()->cart->get_totals();
 
 		$base_value = $totals['subtotal']
-			+ $totals['shipping_total']
-			- $totals['discount_total']
-			+ $totals['fee_total'];
+						+ $totals['shipping_total']
+						- $totals['discount_total']
+						+ $totals['fee_total'];
 
 		foreach ( WC()->cart->get_taxes() as $tax ) {
 			$base_value += $tax;
@@ -295,7 +478,7 @@ class TradeSafe {
 		$chosen_payment_method = false;
 		$available_gateways    = WC()->payment_gateways->get_available_payment_gateways();
 		$default_gateway       = get_option( 'woocommerce_default_gateway' );
-        // phpcs:disable WordPress.Security.NonceVerification.Recommended
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended
 		if ( isset( WC()->session->chosen_payment_method ) ) {
 			$chosen_payment_method = WC()->session->chosen_payment_method;
 		} elseif ( ! empty( $_REQUEST['payment_method'] ) ) {
@@ -308,7 +491,7 @@ class TradeSafe {
 		if ( ! isset( $available_gateways[ $chosen_payment_method ] ) ) {
 			$chosen_payment_method = false;
 		}
-        // phpcs:enable WordPress.Security.NonceVerification.Recommended
+		// phpcs:enable WordPress.Security.NonceVerification.Recommended
 	}
 
 	/**
@@ -336,28 +519,52 @@ class TradeSafe {
 
 		$payment_gateway = wc_get_payment_gateway_by_order( $order );
 
-		if ( $payment_gateway->id !== 'tradesafe' ) {
+		if ( 'tradesafe' !== $payment_gateway->id ) {
 			return;
 		}
 
-		try {
-			$transaction = $client->getTransaction( $order->get_meta( 'tradesafe_transaction_id', true ) );
+		// If suborder do not update transaction
+		if ( $order->get_parent_id() > 0 ) {
+			return;
+		}
 
-			if ( 'INITIATED' === $transaction['allocations'][0]['state'] ) {
-				$client->allocationCompleteDelivery( $transaction['allocations'][0]['id'] );
-				$order->set_status( 'delivered', null, false );
-			} elseif ( 'DELIVERED' === $transaction['allocations'][0]['state']
-				|| 'FUNDS_RELEASED' === $transaction['allocations'][0]['state']
-				|| 'PENDING_ACCEPTANCE' === $transaction['allocations'][0]['state'] ) {
-				return;
-			} else {
-				throw new Exception( 'There was a problem updating this transaction' );
+		$transaction_id = $order->get_meta( 'tradesafe_transaction_id', true );
+
+		if ( ! empty( $transaction_id ) ) {
+			try {
+				$transaction = $client->getTransaction( $transaction_id );
+
+				$settings = get_option( 'woocommerce_tradesafe_settings' );
+
+				$update_order_status = true;
+				if ( 'no' === $settings['allow_update_order_status'] ) {
+					$update_order_status = false;
+				}
+
+				if ( ! in_array( $transaction['state'], array( 'DELIVERED', 'FUNDS_RELEASED' ) ) && $update_order_status ) {
+					$order->add_order_note( __( 'Order has been marked as completed. The current status of the transaction is ' . $transaction['state'] . '.', 'tradesafe-payment-gateway' ) );
+
+					if ( 'INITIATED' !== $transaction['allocations'][0]['state'] ) {
+						return;
+					}
+
+					if ( isset( $settings['delivery_delay_notification'] )
+						&& 'yes' === $settings['delivery_delay_notification'] ) {
+						$client->allocationInTransit( $transaction['allocations'][0]['id'] );
+
+						$order->add_order_note( __( 'Good acceptance notification will be sent to the customer in ' . $settings['delivery_days'] . ' business days.', 'tradesafe-payment-gateway' ) );
+					} else {
+						$client->allocationCompleteDelivery( $transaction['allocations'][0]['id'] );
+
+						$order->add_order_note( __( 'TradeSafe has asked the customer if they received what was ordered. 24 hour timer started.', 'tradesafe-payment-gateway' ) );
+					}
+				}
+			} catch ( Exception $e ) {
+				$order->set_status( 'failed', $e->getMessage(), false );
+				$order->save();
+
+				throw new Exception( $e->getMessage() );
 			}
-		} catch ( \Exception $e ) {
-			$order->set_status( 'failed', null, false );
-			$order->save();
-
-			throw new Exception( $e->getMessage() );
 		}
 	}
 
@@ -366,17 +573,37 @@ class TradeSafe {
 
 		$payment_gateway = wc_get_payment_gateway_by_order( $order );
 
-		if ( $payment_gateway->id !== 'tradesafe' ) {
+		if ( 'tradesafe' !== $payment_gateway->id ) {
 			return;
 		}
 
-		try {
-			$client->cancelTransaction( $order->get_meta( 'tradesafe_transaction_id', true ), 'Transaction canceled my store owner' );
-		} catch ( Exception $e ) {
-			$order->set_status( 'failed', null, false );
-			$order->save();
+		$transaction_id = $order->get_meta( 'tradesafe_transaction_id', true );
 
-			throw new Exception( $e->getMessage() );
+		if ( ! empty( $transaction_id ) ) {
+			try {
+				$transaction = $client->getTransaction( $transaction_id );
+
+				if ( ! in_array(
+					$transaction['state'],
+					array(
+						'CANCELED',
+						'REFUNDED',
+						'DECLINED',
+						'DISPUTED',
+						'LEGAL',
+						'ADMIN_SUSPENDED',
+						'ADMIN_CANCELED',
+						'ADMIN_REFUNDED',
+					)
+				) ) {
+					$client->cancelTransaction( $transaction_id, 'Transaction canceled my store owner' );
+				}
+			} catch ( Exception $e ) {
+				$order->set_status( 'failed', $e->getMessage(), false );
+				$order->save();
+
+				throw new Exception( $e->getMessage() );
+			}
 		}
 	}
 
@@ -385,21 +612,37 @@ class TradeSafe {
 
 		$payment_gateway = wc_get_payment_gateway_by_order( $order );
 
-		if ( $payment_gateway->id !== 'tradesafe' ) {
+		if ( 'tradesafe' !== $payment_gateway->id ) {
 			return;
 		}
 
-		try {
-			$transaction = $client->getTransaction( $order->get_meta( 'tradesafe_transaction_id', true ) );
+		$transaction_id = $order->get_meta( 'tradesafe_transaction_id', true );
 
-			if ( 'PENDING_ACCEPTANCE' !== $transaction['allocations'][0]['state'] ) {
-				$client->allocationCompleteDelivery( $transaction['allocations'][0]['id'] );
+		if ( ! empty( $transaction_id ) ) {
+			try {
+				$settings    = get_option( 'woocommerce_tradesafe_settings', array() );
+				$transaction = $client->getTransaction( $transaction_id );
+
+				if ( 'INITIATED' !== $transaction['allocations'][0]['state'] ) {
+					return;
+				}
+
+				if ( isset( $settings['delivery_delay_notification'] )
+					&& 'yes' === $settings['delivery_delay_notification'] ) {
+					$client->allocationInTransit( $transaction['allocations'][0]['id'] );
+
+					$order->add_order_note( __( 'Good acceptance notification will be sent to the customer in ' . $settings['delivery_days'] . ' business days.', 'tradesafe-payment-gateway' ) );
+				} else {
+					$client->allocationCompleteDelivery( $transaction['allocations'][0]['id'] );
+
+					$order->add_order_note( __( 'TradeSafe has asked the customer if they received what was ordered. 24 hour timer started.', 'tradesafe-payment-gateway' ) );
+				}
+			} catch ( Exception $e ) {
+				$order->set_status( 'failed', $e->getMessage(), false );
+				$order->save();
+
+				throw new Exception( $e->getMessage() );
 			}
-		} catch ( Exception $e ) {
-			$order->set_status( 'failed', null, false );
-			$order->save();
-
-			throw new Exception( $e->getMessage() );
 		}
 	}
 
@@ -407,6 +650,7 @@ class TradeSafe {
 	 * Check if an order meets the minimum requirements to process a payment.
 	 *
 	 * @param array $available_gateways Array of allowed payment gateways.
+	 *
 	 * @return array
 	 */
 	public static function availability( array $available_gateways ): array {
@@ -414,7 +658,7 @@ class TradeSafe {
 			return $available_gateways;
 		}
 
-        // phpcs:disable WordPress.Security.NonceVerification.Recommended
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended
 		if ( isset( $_GET['key'] ) ) {
 			$key      = wp_unslash( sanitize_key( $_GET['key'] ) );
 			$order_id = wc_get_order_id_by_order_key( $key );
@@ -426,9 +670,9 @@ class TradeSafe {
 
 			return $available_gateways;
 		}
-        // phpcs:enable WordPress.Security.NonceVerification.Recommended
+		// phpcs:enable WordPress.Security.NonceVerification.Recommended
 
-		if ( WC()->cart->total !== 0 && WC()->cart->total < 50 ) {
+		if ( isset( WC()->cart->total ) && WC()->cart->total !== 0 && WC()->cart->total < 50 ) {
 			unset( $available_gateways['tradesafe'] );
 		}
 
@@ -439,11 +683,16 @@ class TradeSafe {
 	 * If a user has already added their mobile number. Automatically add it to the checkout page.
 	 *
 	 * @param array $fields Array of fields for the checkout form.
+	 *
 	 * @return array
 	 */
 	public static function checkout_field_defaults( array $fields ): array {
 		$client = new \TradeSafe\Helpers\TradeSafeApiClient();
 		$user   = wp_get_current_user();
+
+		if ( 0 === $user->ID ) {
+			return $fields;
+		}
 
 		$token_id = tradesafe_get_token_id( $user->ID );
 
@@ -511,10 +760,11 @@ class TradeSafe {
 	 * The function disables the setting if an admin tries to enable it.
 	 *
 	 * @param array $value Array for configuration flags.
+	 *
 	 * @return array
 	 */
 	public static function override_dokan_selling( array $value ): array {
-		$value['order_status_change'] = 'off';
+		// $value['order_status_change'] = 'off';
 
 		return $value;
 	}

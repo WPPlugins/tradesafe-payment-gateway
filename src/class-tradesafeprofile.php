@@ -12,8 +12,6 @@ defined( 'ABSPATH' ) || exit;
  */
 class TradeSafeProfile {
 
-
-
 	/**
 	 * Initiate the class.
 	 */
@@ -34,15 +32,35 @@ class TradeSafeProfile {
 		// add_action( 'woocommerce_edit_account_form', array( 'TradeSafeProfile', 'edit_account_form' ) );
 		// add_action( 'woocommerce_save_account_details', array( 'TradeSafeProfile', 'save_account_details' ) );
 		// add_action( 'woocommerce_save_account_details_errors', array( 'TradeSafeProfile', 'save_account_details_errors' ), 10, 1 );
-		add_action( 'woocommerce_checkout_update_customer', array( 'TradeSafeProfile', 'woocommerce_checkout_update_customer' ) );
+		add_action(
+			'woocommerce_checkout_update_customer',
+			array(
+				'TradeSafeProfile',
+				'woocommerce_checkout_update_customer',
+			),
+			10,
+			2
+		);
 
 		// Withdrawal Page
-		if ( tradesafe_is_marketplace() && ! tradesafe_has_dokan() ) {
+		if ( ! tradesafe_has_dokan() ) {
 			// Actions.
-			add_action( 'woocommerce_account_tradesafe-withdrawal_endpoint', array( 'TradeSafeProfile', 'withdrawal_endpoint' ) );
+			add_action(
+				'woocommerce_account_tradesafe-withdrawal_endpoint',
+				array(
+					'TradeSafeProfile',
+					'withdrawal_endpoint',
+				)
+			);
 
 			// Filters.
-			add_filter( 'woocommerce_account_menu_items', array( 'TradeSafeProfile', 'woocommerce_account_menu_items' ) );
+			add_filter(
+				'woocommerce_account_menu_items',
+				array(
+					'TradeSafeProfile',
+					'woocommerce_account_menu_items',
+				)
+			);
 			add_filter( 'the_title', array( 'TradeSafeProfile', 'withdrawal_endpoint_title' ) );
 
 			// Add scripts
@@ -62,6 +80,7 @@ class TradeSafeProfile {
 	 * Add new query var.
 	 *
 	 * @param array $vars
+	 *
 	 * @return array
 	 */
 	public static function query_vars( array $vars ): array {
@@ -81,6 +100,7 @@ class TradeSafeProfile {
 			echo "<table class='form-table' role='presentation'><tbody>";
 			echo "<tr><th scope='row'>Error:</th><td> TradeSafe Payment Gateway not configured</td></tr>";
 			echo '</tbody></table>';
+
 			return;
 		}
 
@@ -91,7 +111,7 @@ class TradeSafeProfile {
 		$token_data         = null;
 
 		if ( $token_id ) {
-			$token_data = $client->getToken( $token_id );
+			$token_data = $client->getToken( $token_id, true );
 		}
 
 		include_once dirname( __DIR__ ) . '/templates/myaccount/form-tradesafe-token-user.php';
@@ -108,11 +128,12 @@ class TradeSafeProfile {
 	 * Save the details submitted by the user to their account.
 	 *
 	 * @param int $user_id User Id.
+	 *
 	 * @throws Exception
 	 */
 	public static function save_account_details( int $user_id ) {
 		// Nonce check copied from woocommerce/includes/class-wc-form-handler.php@save_account_details.
-        $nonce_value = wc_get_var($_REQUEST['save-account-details-nonce'], wc_get_var($_REQUEST['_wpnonce'], '')); // @codingStandardsIgnoreLine.
+		$nonce_value = wc_get_var( $_REQUEST['save-account-details-nonce'], wc_get_var( $_REQUEST['_wpnonce'], '' ) ); // @codingStandardsIgnoreLine.
 		$client      = new \TradeSafe\Helpers\TradeSafeApiClient();
 
 		if ( ! wp_verify_nonce( $nonce_value, 'save_account_details' ) ) {
@@ -218,15 +239,23 @@ class TradeSafeProfile {
 	 *
 	 * @param WC_Customer $customer User account details.
 	 */
-	public static function woocommerce_checkout_update_customer( WC_Customer $customer ) {
+	public static function woocommerce_checkout_update_customer( WC_Customer $customer, $data = null ) {
+		if ( empty( $data ) ) {
+			return;
+		}
+
+		if ( 'tradesafe' !== $data['payment_method'] ) {
+			return;
+		}
+
 		$client = new \TradeSafe\Helpers\TradeSafeApiClient();
 
 		if ( '' === $customer->get_meta( tradesafe_token_meta_key(), true ) ) {
 			$user_info = array(
-				'givenName'  => $customer->first_name,
-				'familyName' => $customer->last_name,
-				'email'      => $customer->billing['email'],
-				'mobile'     => $customer->billing['phone'],
+				'givenName'  => $customer->get_billing_first_name(),
+				'familyName' => $customer->get_billing_last_name(),
+				'email'      => $customer->get_billing_email(),
+				'mobile'     => $customer->get_billing_phone(),
 			);
 
 			$payout_interval = 'IMMEDIATE';
@@ -249,7 +278,7 @@ class TradeSafeProfile {
 
 		// New items to add to menu.
 		$new_items = array(
-			'tradesafe-withdrawal' => __( 'Withdrawals', 'tradesafe-payment-gateway' ),
+			'tradesafe-withdrawal' => __( 'TradeSafe Wallet', 'tradesafe-payment-gateway' ),
 		);
 
 		// Insert the new item.
@@ -273,7 +302,7 @@ class TradeSafeProfile {
 
 		if ( $is_endpoint && ! is_admin() && is_main_query() && in_the_loop() && is_account_page() ) {
 			// New page title.
-			$title = __( 'Withdrawals', 'tradesafe-payment-gateway' );
+			$title = __( 'TradeSafe Wallet', 'tradesafe-payment-gateway' );
 
 			remove_filter( 'the_title', array( 'TradeSafeProfile', 'withdrawal_endpoint_title' ) );
 		}
@@ -285,7 +314,7 @@ class TradeSafeProfile {
 		$dir             = plugin_dir_path( __FILE__ );
 		$tokenId         = tradesafe_get_token_id( get_current_user_id() );
 		$client          = new \TradeSafe\Helpers\TradeSafeApiClient();
-		$token           = $client->getToken( $tokenId );
+		$token           = $client->getToken( $tokenId, true );
 		$form_errors     = null;
 		$is_organization = false;
 		$pending         = null;
@@ -297,11 +326,17 @@ class TradeSafeProfile {
 		// TODO: Get pending request?
 
 		if ( ! empty( $_POST ) ) {
-            $nonce_value = wc_get_var($_REQUEST['tradesafe-update-token-nonce'], wc_get_var($_REQUEST['_wpnonce'], '')); // @codingStandardsIgnoreLine.
+			$nonce_value = wc_get_var( $_REQUEST['tradesafe-update-token-nonce'], wc_get_var( $_REQUEST['_wpnonce'], '' ) ); // @codingStandardsIgnoreLine.
 
 			if ( wp_verify_nonce( $nonce_value, 'tradesafe_update_token' ) ) {
 				if ( ! empty( $_POST['withdrawal_submit'] ) && ! empty( $_POST['tradesafe_withdrawal_request'] ) ) {
-					self::process_withdrawal_request( $client, $tokenId );
+					$rtc = false;
+
+					if ( ! empty( $_POST['rtc'] ) && is_bool( $_POST['rtc'] ) ) {
+						$rtc = $_POST['rtc'];
+					}
+
+					self::process_withdrawal_request( $client, $tokenId, $rtc );
 				}
 
 				if ( ! empty( $_POST['update_token_submit'] ) ) {
@@ -369,8 +404,15 @@ class TradeSafeProfile {
 							);
 						}
 
+						$payout_interval = 'WEEKLY';
+						$settings        = get_option( 'woocommerce_tradesafe_settings', array() );
+
+						if ( isset( $settings['payout_method'] ) ) {
+							$payout_interval = $settings['payout_method'];
+						}
+
 						try {
-							$token = $client->updateToken( $tokenId, $user, $organization, $bank_account );
+							$token = $client->updateToken( $tokenId, $user, $organization, $bank_account, $payout_interval );
 						} catch ( \GraphQL\Exception\QueryError $e ) {
 							$error_message = $e->getMessage();
 
@@ -428,10 +470,8 @@ class TradeSafeProfile {
 			if ( empty( $fields['tradesafe_token_organization_registration_number'] ) ) {
 				$error->add( 'tradesafe_token_organization_registration_number', 'Organization registration number is required.' );
 			}
-		} else {
-			if ( empty( $fields['tradesafe_token_id_number'] ) ) {
+		} elseif ( empty( $fields['tradesafe_token_id_number'] ) ) {
 				$error->add( 'tradesafe_token_id_number', 'ID number is required.' );
-			}
 		}
 
 		if ( empty( $fields['tradesafe_token_bank'] ) ) {
@@ -449,9 +489,9 @@ class TradeSafeProfile {
 		return $error;
 	}
 
-	public static function process_withdrawal_request( \TradeSafe\Helpers\TradeSafeApiClient $client, $tokenId ) {
+	public static function process_withdrawal_request( \TradeSafe\Helpers\TradeSafeApiClient $client, $tokenId, $rtc = false ) {
 		try {
-			$client->tokenAccountWithdraw( $tokenId, (float) sanitize_text_field( $_POST['tradesafe_withdrawal_request'] ) );
+			$client->tokenAccountWithdraw( $tokenId, (float) sanitize_text_field( $_POST['tradesafe_withdrawal_request'] ), $rtc );
 		} catch ( \GraphQL\Exception\QueryError $e ) {
 			$error = $e->getErrorDetails();
 
@@ -487,7 +527,7 @@ class TradeSafeProfile {
 				</tr>
 				<tr id="bank_account">
 					<th><label>Has Bank Account assigned</label></th>
-					<td><?php echo ! empty( $token_data['bankAccount'] ) ? 'Yes' : 'No'; ?></td>
+					<td><?php echo $token_data['valid'] ? 'Yes' : 'No'; ?></td>
 				</tr>
 				<tr id="payout">
 					<th><label>Payout Method</label></th>
@@ -495,12 +535,65 @@ class TradeSafeProfile {
 				</tr>
 				<tr id="balance">
 					<th><label>Account Balance</label></th>
-					<td><?php echo 'R ' . number_format( sanitize_text_field( $token_data['balance'] ), 2, '.', ' ' ); ?></td>
+					<td><?php echo 'R ' . number_format( sanitize_text_field( (float) $token_data['balance'] ), 2, '.', ' ' ); ?></td>
 				</tr>
+			<?php
+
+			if ( tradesafe_has_dokan() && 0 == (float) $token_data['balance'] ) {
+				$vendor = dokan_get_vendor( $user->ID );
+				?>
+				<tr id="dokan_balance">
+					<th><label>Dokan Balance</label></th>
+					<td>
+					<?php
+					if ( $vendor->get_balance( false ) > (float) $token_data['balance'] ) {
+						if ( ! empty( $_GET['tradesafe_sync_dokan_balance'] ) && 'true' == $_GET['tradesafe_sync_dokan_balance'] ) {
+							$withdraw = new \WeDevs\Dokan\Withdraw\Withdraw();
+
+							$withdraw
+							->set_user_id( $vendor->get_id() )
+							->set_amount( $vendor->get_balance( false ) )
+							->set_date( dokan_current_datetime()->format( 'Y-m-d H:i:s' ) )
+							->set_status( dokan()->withdraw->get_status_code( 'approved' ) )
+							->set_method( 'tradesafe' )
+							->set_ip( dokan_get_client_ip() )
+							->set_note( 'Sync Dokan balance with TradeSafe' );
+							$withdraw = $withdraw->save();
+
+							( new WeDevs\Dokan\Withdraw\Hooks() )->update_vendor_balance( $withdraw );
+
+							$on_date     = dokan_current_datetime();
+							$cache_group = "withdraws_seller_{$vendor->get_id()}";
+							$cache_key   = "seller_balance_{$vendor->get_id()}_{$on_date->format( 'Y_m_d' )}";
+							\WeDevs\Dokan\Cache::delete( $cache_key, $cache_group );
+
+							echo 'R ' . number_format( sanitize_text_field( (float) $vendor->get_balance( false ) ), 2, '.', ' ' );
+						} else {
+							$params                                 = $_GET;
+							$params['tradesafe_sync_dokan_balance'] = 'true';
+							$current_page                           = admin_url( sprintf( 'user-edit.php?%s', http_build_query( $params ) ) );
+
+							echo 'R ' . number_format( sanitize_text_field( (float) $vendor->get_balance( false ) ), 2, '.', ' ' );
+							?>
+							(<a id="sync" class="link" href="<?php print $current_page; ?>">Sync Balance</a>)
+							<?php
+						}
+					} else {
+						echo 'R ' . number_format( sanitize_text_field( (float) $vendor->get_balance( false ) ), 2, '.', ' ' );
+					}
+					?>
+					</td>
+				</tr>
+					<?php
+			}
+
+			?>
+
 				</tbody>
 			</table>
-			<?php
-			ob_end_flush();
+				<?php
+
+				ob_end_flush();
 		} else {
 			echo '<p>No information available.</p>';
 		}

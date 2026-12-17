@@ -11,12 +11,10 @@ defined( 'ABSPATH' ) || exit;
  * Class WC_Gateway_TradeSafe Implantation of WC_Payment_Gateway
  */
 class WC_Gateway_TradeSafe extends WC_Payment_Gateway {
-
-
 	/**
 	 * Api Client
 	 *
-	 * @var string
+	 * @var \TradeSafe\Helpers\TradeSafeApiClient
 	 */
 	public $client;
 
@@ -25,7 +23,21 @@ class WC_Gateway_TradeSafe extends WC_Payment_Gateway {
 	 *
 	 * @var string
 	 */
-	public $version;
+	public string $version;
+
+	/**
+	 * Available Countries
+	 *
+	 * @var array
+	 */
+	public array $available_countries;
+
+	/**
+	 * Available Currencies
+	 *
+	 * @var array
+	 */
+	public array $available_currencies;
 
 	/**
 	 * Constructor.
@@ -33,11 +45,10 @@ class WC_Gateway_TradeSafe extends WC_Payment_Gateway {
 	public function __construct() {
 		$this->id                 = 'tradesafe';
 		$this->method_title       = __( 'TradeSafe', 'tradesafe-payment-gateway' );
-		$this->method_description = __( 'TradeSafe payment option allows for your money to be kept safely until you receive what you ordered. Simply pay using Credit/Debit card, EFT, SnapScan or Ozow.', 'tradesafe-payment-gateway' );
+		$this->method_description = __( 'Your payment is securely held by TradeSafe until you receive your order.', 'tradesafe-payment-gateway' );
 		$this->icon               = TRADESAFE_PAYMENT_GATEWAY_BASE_DIR . '/assets/images/icon.svg';
 
-		$this->client = new \TradeSafe\Helpers\TradeSafeApiClient();
-		$this->client->generateToken( true );
+		$this->client = new \TradeSafe\Helpers\TradeSafeApiClient( $this->id );
 
 		$this->version              = WC_GATEWAY_TRADESAFE_VERSION;
 		$this->available_countries  = array( 'ZA' );
@@ -46,11 +57,9 @@ class WC_Gateway_TradeSafe extends WC_Payment_Gateway {
 		// Supported functionality.
 		$this->supports = array(
 			'products',
-			'pre-orders',
+			'refunds',
+			'tokenization',
 		);
-
-		$this->init_form_fields();
-		$this->init_settings();
 
 		// Setup default merchant data.
 		$this->has_fields  = true;
@@ -59,13 +68,47 @@ class WC_Gateway_TradeSafe extends WC_Payment_Gateway {
 		$this->description = $this->get_option( 'description' );
 
 		add_action( 'woocommerce_update_options_payment_gateways_' . $this->id, array( $this, 'process_admin_options' ) );
+		add_action( 'woocommerce_admin_order_data_after_order_details', array( $this, 'tradesafe_payment_gateway_admin_order_data_after_order_details' ) );
 		add_action( 'woocommerce_receipt_tradesafe', array( $this, 'receipt_page' ) );
+		add_action( 'post_action_tradesafe_deliver', array( $this, 'tradesafe_payment_gateway_admin_post_action_deliver' ) );
 		add_action( 'admin_notices', array( $this, 'tradesafe_payment_gateway_admin_notice' ), 1 );
 
 		if ( is_admin() ) {
 			wp_enqueue_script( 'tradesafe-payment-gateway-settings', TRADESAFE_PAYMENT_GATEWAY_BASE_DIR . '/assets/js/settings.js', array( 'jquery' ), WC_GATEWAY_TRADESAFE_VERSION, true );
 			wp_enqueue_style( 'tradesafe-payment-gateway-settings', TRADESAFE_PAYMENT_GATEWAY_BASE_DIR . '/assets/css/style.css', array(), WC_GATEWAY_TRADESAFE_VERSION );
+
+			if ( isset( $_GET['page'] ) && isset( $_GET['tab'] ) && isset( $_GET['section'] ) && $_GET['page'] === 'wc-settings' && $_GET['tab'] === 'checkout' && $_GET['section'] === 'tradesafe' ) {
+				$this->init_form_fields();
+				$this->init_settings();
+			}
 		}
+	}
+
+	/**
+	 * Get title function.
+	 *
+	 * @return string
+	 */
+	public function get_title() {
+		// show the title with an icon on the checkout page alone
+		if ( ! is_checkout() ) {
+			return parent::get_title();
+		}
+
+		$logo_url = plugins_url( '../assets/images/logos.png', __FILE__ );
+		$img      = '<img src="' . $logo_url . '" style="height: 1.4em;margin-left: 0px;margin-right: 0.3em;display: inline;float: none;" class="' . $this->id . '-payment-method-title-icon" alt="TradeSafe logo" />';
+		$title    = '<span style="display: inline-flex;flex-direction: column;align-items: start;vertical-align: middle;"><span>' . parent::get_title() . '</span><span>' . $img . '</span></span>';
+		return apply_filters( 'woocommerce_gateway_title', $title, $this->id );
+	}
+
+	/**
+	 * Get icon function.
+	 *
+	 * @return string
+	 */
+	public function get_icon() {
+		$icon = '<img src="' . $this->icon . '" style="max-height:26px;" class="' . $this->id . '-payment-method-icon" alt="TradeSafe payment options" />';
+		return apply_filters( 'woocommerce_gateway_icon', $icon, $this->id );
 	}
 
 	/**
@@ -81,18 +124,12 @@ class WC_Gateway_TradeSafe extends WC_Payment_Gateway {
 			return false;
 		}
 
-		$settings = get_option( 'woocommerce_tradesafe_settings', array() );
+		$settings = get_option( 'woocommerce_' . $this->id . '_settings', array() );
 
 		if ( ! isset( $settings['client_id'] )
 			|| '' === $settings['client_id']
 			|| ! isset( $settings['client_secret'] )
 			|| '' === $settings['client_secret'] ) {
-			return false;
-		}
-
-		$profile = $this->client->profile();
-
-		if ( isset( $profile['error'] ) ) {
 			return false;
 		}
 
@@ -128,51 +165,55 @@ class WC_Gateway_TradeSafe extends WC_Payment_Gateway {
 			&& isset( $_GET['section'] )
 			&& $_GET['page'] === 'wc-settings'
 			&& $_GET['tab'] === 'checkout'
-			&& $_GET['section'] === 'tradesafe' ) {
+			&& $_GET['section'] === $this->id ) {
 			return;
 		}
 
-		$client       = new \TradeSafe\Helpers\TradeSafeApiClient();
-		$profile      = $client->profile();
 		$settings_url = add_query_arg(
 			array(
 				'page'    => 'wc-settings',
 				'tab'     => 'checkout',
-				'section' => 'tradesafe',
+				'section' => $this->id,
 			),
 			admin_url( 'admin.php' )
 		);
 
-		if ( true === $this->is_valid_for_use()
-			&& true === $client->production()
-			&& false === tradesafe_is_prod() ) {
-			echo '<div class="notice notice-warning is-dismissible">
-                <h2>Warning you are running the TradeSafe plugin in sandbox mode!</h2>
-                <p>Any users who crate orders while in this mode will not be charged! To fix this go to the TradeSafe settings page and change the environment to "Live".</p>
-                <p><a href="' . esc_url( $settings_url ) . '" class="button button-primary button-large">Take me to the settings page!</a></p>
-            </div>';
-		}
+		$profile = $this->client->profile();
 
 		if ( isset( $profile['error'] ) ) {
 			echo '<div class="notice notice-error">
-                <h2>TradeSafe plugin cannot connect to the API!</h2>
-                <p>There is a problem connecting to the TradeSafe API please check that the client ID and client secred are correcctly configured. If the the problem persists please contact TradeSafe support.</p>
-                <p><a href="' . esc_url( $settings_url ) . '" class="button button-primary button-large">Take me to the settings page!</a></p>
-            </div>';
+		        <h2>TradeSafe plugin cannot connect to the API!</h2>
+		        <p>There is a problem connecting to the TradeSafe API please check that the client ID and client secret are correctly configured. If the problem persists please contact TradeSafe support.</p>
+		        <p><strong>REASON:</strong> ' . $profile['error'] . '</p>
+		        <p><a href="' . esc_url( $settings_url ) . '" class="button button-primary button-large">Take me to the settings page!</a></p>
+		    </div>';
 		}
+
+		// if ( true === $this->is_valid_for_use()
+		// && false === tradesafe_is_prod() ) {
+		// echo '<div class="notice notice-warning is-dismissible">
+		// <h2>Warning you are running the TradeSafe plugin in sandbox mode!</h2>
+		// <p>Any users who crate orders while in this mode will not be charged! To fix this go to the TradeSafe settings page and change the environment to "Live".</p>
+		// <p><a href="' . esc_url( $settings_url ) . '" class="button button-primary button-large">Take me to the settings page!</a></p>
+		// </div>';
+		// }
 	}
 
 	/**
 	 * Define Gateway settings fields.
 	 */
 	public function init_form_fields() {
-		delete_transient( 'tradesafe_client_info' );
-		$settings = get_option( 'woocommerce_tradesafe_settings', array() );
+		$settings       = get_option( 'woocommerce_' . $this->id . '_settings', array() );
+		$view_order_url = wc_get_endpoint_url( 'view-order', 1234, get_permalink( get_option( 'woocommerce_myaccount_page_id' ) ) );
+
+		if ( ! empty( $settings['success_redirect'] ) ) {
+			$view_order_url = get_site_url( null, str_replace( array( ':orderId', ':orderKey' ), array( '1234', 'wc_order_abc123xyz' ), $settings['success_redirect'] ) );
+		}
 
 		$form = array(
 			'enabled'     => array(
 				'title'       => __( 'Enable/Disable', 'tradesafe-payment-gateway' ),
-				'label'       => __( 'Enable TradeSafe', 'tradesafe-payment-gateway' ),
+				'label'       => __( 'Enable', 'tradesafe-payment-gateway' ),
 				'type'        => 'checkbox',
 				'description' => __( 'This controls whether or not this gateway is enabled within WooCommerce.', 'tradesafe-payment-gateway' ),
 				'default'     => 'yes',
@@ -234,34 +275,91 @@ class WC_Gateway_TradeSafe extends WC_Payment_Gateway {
 			'desc_tip'    => true,
 		);
 
-		if ( $this->client->production() ) {
-			$form['environment'] = array(
-				'title'    => __( 'Environment', 'tradesafe-payment-gateway' ),
-				'type'     => 'select',
-				'default'  => 'SIT',
-				'options'  => array(
-					'SIT'  => 'Sandbox',
-					'PROD' => 'Live',
-				),
-				'desc_tip' => false,
-			);
-		} else {
-			$form['environment'] = array(
-				'title'       => __( 'Environment', 'tradesafe-payment-gateway' ),
-				'type'        => 'row',
-				'description' => __( 'To access the live environment, you will need to complete the go-live process for your application', 'tradesafe-payment-gateway' ),
-				'value'       => 'Sandbox',
-			);
+		$form['environment'] = array(
+			'title'    => __( 'Environment', 'tradesafe-payment-gateway' ),
+			'type'     => 'select',
+			'default'  => 'SIT',
+			'options'  => array(
+				'SIT'  => 'Sandbox',
+				'PROD' => 'Live',
+			),
+			'desc_tip' => false,
+		);
 
-			if ( isset( $settings['client_id'] ) && '' !== $settings['client_id'] ) {
-				$form['go_live'] = array(
-					'title'       => __( 'Go Live', 'tradesafe-payment-gateway' ),
-					'description' => __( 'Take your store live to start processing transactions with real world currency.', 'tradesafe-payment-gateway' ),
-					'type'        => 'go_live',
-					'value'       => $settings['client_id'],
-				);
-			}
-		}
+		$form['redirect_section_title'] = array(
+			'title'       => __( 'Redirect Settings', 'tradesafe-payment-gateway' ),
+			'type'        => 'title',
+			'description' => __( 'Additional settings for redirects', 'tradesafe-payment-gateway' ),
+		);
+
+		$form['success_redirect'] = array(
+			'title'       => __( 'Success Page', 'tradesafe-payment-gateway' ),
+			'type'        => 'text',
+			'description' => sprintf( __( 'The page to redirect to upon successful payment (leave blank to use the default WooCommerce order page). Custom variables are supported in the url and will be replaced when the user is redirected.<br/><br/><strong>Example Url:</strong> /custom/payment/page/:orderId/?key=:orderKey<br/><strong>Current Url:</strong> %1$s <br/><br/><strong>Available Variables:</strong><br/><strong>:orderId</strong> - Order reference number [1234]<br/><strong>:orderKey</strong> - Internal order ID [wc_order_abc123xyz]', 'tradesafe-payment-gateway' ), $view_order_url ),
+			'default'     => null,
+			'desc_tip'    => false,
+		);
+
+		$form['delivery_section_title'] = array(
+			'title'       => __( 'Delivery Settings', 'tradesafe-payment-gateway' ),
+			'type'        => 'title',
+			'description' => __( 'Additional settings for deliveries', 'tradesafe-payment-gateway' ),
+		);
+
+		$form['delivery_delay_notification'] = array(
+			'title'       => __( 'Delivery Notification', 'tradesafe-payment-gateway' ),
+			'label'       => 'Enable Delay',
+			'type'        => 'checkbox',
+			'description' => __( 'TradeSafe sends an email and a SMS to the customer asking if they received what was ordered once the order has been marked as DELIVERED. Some courier companies, such as uAfrica, marks the order as COMPLETED (TradeSafe then marks as DELIVERED) once the order has been fulfilled and not when it has been delivered. This means that a customer might receive an email and a SMS before the goods were delivered. To prevent this, please specify the number of business days you would like to initiate the goods acceptance process after the order has been marked as DELIVERED.', 'tradesafe-payment-gateway' ),
+			'default'     => false,
+			'desc_tip'    => false,
+		);
+
+		$form['delivery_days'] = array(
+			'title'       => __( 'Days In Transit', 'tradesafe-payment-gateway' ),
+			'type'        => 'select',
+			'description' => __( 'Number of days it takes to deliver the goods or service.', 'tradesafe-payment-gateway' ),
+			'default'     => '5',
+			'class'       => 'delivery',
+			'options'     => array(
+				'1'  => '1 Day',
+				'2'  => '2 Days',
+				'3'  => '3 Days',
+				'4'  => '4 Days',
+				'5'  => '5 Days',
+				'6'  => '6 Days',
+				'7'  => '1 Week',
+				'14' => '2 Weeks',
+				'21' => '3 Weeks',
+			),
+			'desc_tip'    => false,
+		);
+
+		$form['inspection_days'] = array(
+			'title'       => __( 'Days to Inspect', 'tradesafe-payment-gateway' ),
+			'type'        => 'select',
+			'description' => __( 'Number of days for the buyer to inspect the goods or service. This will also set the number of days to wait time before automatically accepting the transaction if the buyer does not respond to the acceptance email.', 'tradesafe-payment-gateway' ),
+			'default'     => '1',
+			'options'     => array(
+				'1' => '1 Day',
+				'2' => '2 Days',
+				'3' => '3 Days',
+				'4' => '4 Days',
+				'5' => '5 Days',
+				'6' => '6 Days',
+				'7' => '1 Week',
+			),
+			'desc_tip'    => false,
+		);
+
+		$form['allow_update_order_status'] = array(
+			'title'       => __( 'Update Order Status', 'tradesafe-payment-gateway' ),
+			'label'       => 'Allow TradeSafe to update order status after it has been marked as complete',
+			'type'        => 'checkbox',
+			'description' => __( 'During the delivery phase there are additional steps in the TradeSafe process before a delivery can be marked as complete. The TradeSafe plugin will update the order status to reflect this, in some cases other plugins will mark an order as complete which can result in duplicate notifications.<br/><br/>Disabling this option prevents the TradeSafe plugin from changing the order status if the order is already marked as complete by another plugin.', 'tradesafe-payment-gateway' ),
+			'default'     => true,
+			'desc_tip'    => false,
+		);
 
 		$form['marketplace_section_title'] = array(
 			'title'       => __( 'Marketplace Settings', 'tradesafe-payment-gateway' ),
@@ -347,12 +445,10 @@ class WC_Gateway_TradeSafe extends WC_Payment_Gateway {
 			'type'        => 'select',
 			'default'     => 'IMMEDIATE',
 			'options'     => array(
-				'ACCOUNT'   => 'Manual Withdrawal',
-				'IMMEDIATE' => 'Immediate',
-				'DAILY'     => 'Once a Day',
-				'WEEKLY'    => 'Once a week',
-				'BIMONTHLY' => 'Twice a month',
-				'MONTHLY'   => 'Once a month',
+				'WALLET'    => 'Wallet - Manual Withdrawal',
+				'IMMEDIATE' => 'Bank Account - Immediate',
+				'WEEKLY'    => 'Bank Account - Once a Week',
+				'MONTHLY'   => 'Bank Account - Once a Month',
 			),
 		);
 
@@ -375,18 +471,20 @@ class WC_Gateway_TradeSafe extends WC_Payment_Gateway {
 			'desc_tip'    => false,
 		);
 
-		$form['processing_fee'] = array(
-			'title'       => __( 'Processing Fee', 'tradesafe-payment-gateway' ),
-			'type'        => 'select',
-			'description' => __( 'Who absorbs TradeSafe’s fee?', 'tradesafe-payment-gateway' ),
-			'default'     => 'SELLER',
-			'options'     => array(
-				'BUYER'        => 'Buyer',
-				'SELLER'       => 'Seller',
-				'BUYER_SELLER' => 'Buyer / Seller',
-			),
-			'desc_tip'    => false,
-		);
+		if ( ! empty( $settings['processing_fee'] ) && $settings['processing_fee'] !== 'SELLER' ) {
+			$form['processing_fee'] = array(
+				'title'       => __( 'Fee Allocation (Legacy Setting)', 'tradesafe-payment-gateway' ),
+				'type'        => 'select',
+				'description' => __( 'Who absorbs TradeSafe’s fee?', 'tradesafe-payment-gateway' ),
+				'default'     => 'SELLER',
+				'options'     => array(
+					'BUYER'        => 'Buyer',
+					'SELLER'       => 'Seller',
+					'BUYER_SELLER' => 'Buyer / Seller',
+				),
+				'desc_tip'    => false,
+			);
+		}
 
 		$this->form_fields = $form;
 	}
@@ -408,6 +506,10 @@ class WC_Gateway_TradeSafe extends WC_Payment_Gateway {
 		if ( empty( $this->settings['commission_allocation'] ) ) {
 			$this->settings['commission_allocation'] = 'VENDOR';
 		}
+
+		if ( empty( $this->settings['allow_update_order_status'] ) ) {
+			$this->settings['allow_update_order_status'] = 'yes';
+		}
 	}
 
 	/**
@@ -418,6 +520,7 @@ class WC_Gateway_TradeSafe extends WC_Payment_Gateway {
 	 */
 	public function process_admin_options() {
 		delete_transient( 'tradesafe_client_token' );
+		delete_option( 'tradesafe_api_access' );
 
 		return parent::process_admin_options();
 	}
@@ -444,8 +547,8 @@ class WC_Gateway_TradeSafe extends WC_Payment_Gateway {
 		$urls = array(
 			'oauth_callback' => site_url( '/tradesafe/oauth/callback/' ),
 			'callback'       => site_url( '/tradesafe/callback/' ),
-			'success'        => wc_get_endpoint_url( 'orders', '', get_permalink( get_option( 'woocommerce_myaccount_page_id' ) ) ),
-			'failure'        => wc_get_endpoint_url( 'orders', '', get_permalink( get_option( 'woocommerce_myaccount_page_id' ) ) ),
+			'success'        => site_url( 'tradesafe/verify-payment/' ),
+			'failure'        => site_url( 'tradesafe/verify-payment/' ),
 		);
 
 		ob_start();
@@ -477,7 +580,7 @@ class WC_Gateway_TradeSafe extends WC_Payment_Gateway {
 					</table>
 					<p>
 						<a href="https://developer.tradesafe.co.za/"
-						   class="button-secondary button alt button-large button-next" target="_blank">Register
+							class="button-secondary button alt button-large button-next" target="_blank">Register
 							Application</a>
 					</p>
 				</div>
@@ -562,7 +665,8 @@ class WC_Gateway_TradeSafe extends WC_Payment_Gateway {
 	 * @return false|string
 	 */
 	public function generate_application_details_html( $key, $data ) {
-		$profile = $this->client->profile();
+		$profile    = $this->client->profile();
+		$production = $this->client->production();
 
 		if ( isset( $profile['error'] ) ) {
 			$body  = "<tr><th scope='row'>Error:</th><td> Could not connect to server</td></tr>";
@@ -579,7 +683,7 @@ class WC_Gateway_TradeSafe extends WC_Payment_Gateway {
 			$body .= "<tr><th scope='row'>Email:</th><td>" . esc_attr( $profile['user']['email'] ) . '</td></tr>';
 			$body .= "<tr><th scope='row'>Mobile:</th><td>" . esc_attr( $profile['user']['mobile'] ) . '</td></tr>';
 
-			$body .= "<tr><th scope='row'>Go-Live Completed:</th><td>" . esc_attr( $this->client->production() ? 'Yes' : 'No' ) . '</td></tr>';
+			$body .= "<tr><th scope='row'>Production:</th><td>" . esc_attr( $production ? 'Yes' : 'No' ) . '</td></tr>';
 		}
 
 		ob_start();
@@ -587,9 +691,9 @@ class WC_Gateway_TradeSafe extends WC_Payment_Gateway {
 		<tr>
 			<td colspan="2" id="tradesafe-application-details" class="details">
 				<div class="details-box application-details">
-					<h3><?php esc_attr_e( $data['title'] ); ?></h3>
+					<h3><?php esc_attr_e( $data['title'] ); ?> <small>(<a href="#" class="toggle-application-details"><?php print $production ? 'show' : 'hide'; ?></a>)</small></h3>
 					<p><?php esc_attr_e( $data['description'] ); ?></p>
-					<table class="form-table">
+					<table class="form-table" style="<?php print $production ? 'display: none' : 'display: table'; ?>">
 						<tbody>
 						<?php echo $body; ?>
 						</tbody>
@@ -616,7 +720,7 @@ class WC_Gateway_TradeSafe extends WC_Payment_Gateway {
 			<td class="forminp">
 				<fieldset>
 					<a href="https://developer.tradesafe.co.za//applications/<?php esc_attr_e( $data['value'] ); ?>/go-live"
-					   class="button-primary" target="_blank">Request Go-Live</a>
+						class="button-primary" target="_blank">Request Go-Live</a>
 					<p class="description"><?php esc_attr_e( $data['description'] ); ?></p>
 				</fieldset>
 			</td>
@@ -694,12 +798,17 @@ class WC_Gateway_TradeSafe extends WC_Payment_Gateway {
 	public function process_payment( $order_id ): ?array {
 		global $woocommerce;
 
-		$client = new \TradeSafe\Helpers\TradeSafeApiClient();
+		$client = $this->client;
 		$order  = new WC_Order( $order_id );
 
 		if ( is_null( $client ) || is_array( $client ) ) {
 			return null;
 		}
+
+		$order->set_payment_method_title( parent::get_title() );
+		$order->save();
+
+		$payment_method = $order->get_payment_method();
 
 		if ( ! $order->meta_exists( 'tradesafe_transaction_id' ) ) {
 			$user = wp_get_current_user();
@@ -721,32 +830,42 @@ class WC_Gateway_TradeSafe extends WC_Payment_Gateway {
 				}
 
 				// Add item to list for description.
-				$item_list[] = esc_attr( $item->get_name() ) . ': ' . html_entity_decode( strip_tags( wc_price( $order->get_line_subtotal( $item ), array( 'currency' => $order->get_currency() ) ) ) ) . ' (excl)';
+				$item_list[] = html_entity_decode( esc_attr( $item->get_name() ) . ': ' . strip_tags( wc_price( $order->get_line_subtotal( $item ), array( 'currency' => $order->get_currency() ) ) ) . ' (excl)' );
+			}
+
+			$payout_interval = 'WALLET';
+			$settings        = get_option( 'woocommerce_' . $payment_method . '_settings', array() );
+
+			if ( empty( $settings['payout_method'] ) ) {
+				$payout_interval = $settings['payout_method'];
+			}
+
+			if ( empty( $settings['delivery_days'] ) ) {
+				$settings['delivery_days'] = '5';
+			}
+
+			if ( empty( $settings['inspection_days'] ) ) {
+				$settings['inspection_days'] = '1';
 			}
 
 			$allocations[] = array(
 				'title'         => 'Order ' . $order->get_id(),
 				'description'   => implode( PHP_EOL, $item_list ),
-				'value'         => ( (float) $order->get_subtotal() - (float) $order->get_discount_total() + (float) $order->get_shipping_total() + (float) $order->get_total_tax() ),
-				'daysToDeliver' => 14,
-				'daysToInspect' => 7,
+				'value'         => ( (float) $order->get_subtotal() + (float) $order->get_total_fees() - (float) $order->get_discount_total() + (float) $order->get_shipping_total() + (float) $order->get_total_tax() ),
+				'daysToDeliver' => $settings['delivery_days'],
+				'daysToInspect' => $settings['inspection_days'],
 			);
 
-			$payout_interval = 'IMMEDIATE';
-			$settings        = get_option( 'woocommerce_tradesafe_settings', array() );
-
-			if ( isset( $settings['payout_method'] ) ) {
-				$payout_interval = $settings['payout_method'];
-			}
-
 			if ( $user->ID === 0 ) {
+				$userDetails = array(
+					'givenName'  => $order->get_billing_first_name(),
+					'familyName' => $order->get_billing_last_name(),
+					'email'      => $order->get_billing_email(),
+					'mobile'     => $order->get_billing_phone(),
+				);
+
 				$token_data = $client->createToken(
-					array(
-						'givenName'  => $order->data['billing']['first_name'],
-						'familyName' => $order->data['billing']['last_name'],
-						'email'      => $order->data['billing']['email'],
-						'mobile'     => $order->data['billing']['phone'],
-					),
+					$userDetails,
 					null,
 					null,
 					$payout_interval
@@ -787,7 +906,7 @@ class WC_Gateway_TradeSafe extends WC_Payment_Gateway {
 				if ( ! $sub_orders ) {
 					$parties[] = array(
 						'role'          => 'BENEFICIARY_MERCHANT',
-						'token'         => tradesafe_get_token_id( dokan_get_seller_id_by_order( $order->ID ) ),
+						'token'         => tradesafe_get_token_id( dokan_get_seller_id_by_order( $order->get_id() ) ),
 						'fee'           => dokan()->commission->get_earning_by_order( $order ),
 						'feeType'       => 'FLAT',
 						'feeAllocation' => 'SELLER',
@@ -845,6 +964,37 @@ class WC_Gateway_TradeSafe extends WC_Payment_Gateway {
 				}
 			}
 
+			// TODO: Add check for Gobuddy once plugin is avaliable
+			$custom_parties = apply_filters( 'tradesafe_payment_gateway_add_parties', array() );
+
+			foreach ( $custom_parties as $party ) {
+				if ( empty( $party['role'] ) && ! in_array( $party['role'], array( 'BENEFICIARY_ADVISER', 'BENEFICIARY_CONSULTANT', 'BENEFICIARY_DELIVERY_COMPANY', 'BENEFICIARY_FINANCIAL_INSTITUTION', 'BENEFICIARY_INTERMEDIARY', 'BENEFICIARY_LEGAL_COUNSEL', 'BENEFICIARY_SUB_AGENT', 'BENEFICIARY_WHOLESALER', 'BENEFICIARY_OTHER' ) ) ) {
+					break;
+				}
+
+				if ( empty( $party['token_id'] ) && is_string( $party['token_id'] ) && $party['token_id'] != '' ) {
+					break;
+				}
+
+				if ( empty( $party['fee'] ) && is_float( $party['fee'] ) && $party['token_id'] != '' ) {
+					break;
+				}
+
+				$parties[] = array(
+					'role'          => $party['role'],
+					'token'         => $party['token_id'],
+					'fee'           => $party['fee'],
+					'feeType'       => 'FLAT',
+					'feeAllocation' => 'SELLER',
+				);
+			}
+
+			$workflow = 'STANDARD';
+
+			if ( $payment_method === 'tradesafe-relay' ) {
+				$workflow = 'EXPRESS';
+			}
+
 			$transaction = $client->createTransaction(
 				array(
 					'title'         => 'Order ' . $order->get_id(),
@@ -852,6 +1002,7 @@ class WC_Gateway_TradeSafe extends WC_Payment_Gateway {
 					'industry'      => tradesafe_industry(),
 					'feeAllocation' => tradesafe_fee_allocation(),
 					'reference'     => $order->get_order_key() . '-' . time(),
+					'workflow'      => $workflow,
 				),
 				$allocations,
 				$parties
@@ -859,13 +1010,14 @@ class WC_Gateway_TradeSafe extends WC_Payment_Gateway {
 
 			$order->add_meta_data( 'tradesafe_transaction_id', $transaction['id'], true );
 			$order->save_meta_data();
+
 			$transaction_id = $transaction['id'];
 		} else {
 			$transaction_id = $order->get_meta( 'tradesafe_transaction_id', true );
 		}
 
 		// Mark as pending.
-		$order->update_status( 'pending', __( 'Awaiting payment.', 'tradesafe-payment-gateway' ) );
+		$order->update_status( 'pending', __( 'TradeSafe is waiting awaiting payment from buyer.', 'tradesafe-payment-gateway' ) );
 
 		// Remove cart.
 		$woocommerce->cart->empty_cart();
@@ -875,5 +1027,102 @@ class WC_Gateway_TradeSafe extends WC_Payment_Gateway {
 			'result'   => 'success',
 			'redirect' => $client->getTransactionDepositLink( $transaction_id ),
 		);
+	}
+
+	/**
+	 * Add complete order button to order page if transaction is in transit.
+	 *
+	 * @param $order
+	 * @return void
+	 */
+	public function tradesafe_payment_gateway_admin_order_data_after_order_details( $order ) {
+		if ( ! $order instanceof WC_Order || ! $order->get_id() ) {
+			return;
+		}
+
+		if ( ! $order->meta_exists( 'tradesafe_transaction_id' ) ) {
+			return;
+		}
+
+		$payment_method = $order->get_payment_method();
+
+		$settings = get_option( 'woocommerce_' . $payment_method . '_settings', array() );
+
+		if ( ! isset( $settings['delivery_delay_notification'] )
+			|| 'yes' !== $settings['delivery_delay_notification'] ) {
+			return;
+		}
+
+		try {
+			$client      = $this->client;
+			$transaction = $client->getTransaction( $order->get_meta( 'tradesafe_transaction_id', true ) );
+
+			if ( 'IN_TRANSIT' === $transaction['allocations'][0]['state'] ) {
+				$url = add_query_arg(
+					array(
+						'post'   => $order->get_id(),
+						'action' => 'tradesafe_deliver',
+					),
+					admin_url( 'post.php' )
+				);
+
+				ob_start();
+				?>
+				<p class="form-field form-field-wide tradesafe-complete-order">
+					<a href="<?php echo esc_url( $url ); ?>" class="button button-secondary button-large">Mark as Delivered</a>
+				</p>
+				<?php
+				ob_end_flush();
+			}
+		} catch ( \Exception $e ) {
+			$error_message = $e->getMessage();
+
+			if ( WP_DEBUG ) {
+				$error_message .= "\n\n<pre>" . json_encode( $e->getErrorDetails(), JSON_PRETTY_PRINT ) . '</pre>';
+			}
+
+			$logger = wc_get_logger();
+			$logger->error( $error_message, array( 'source' => 'tradesafe-payment-gateway' ) );
+
+			return;
+		}
+	}
+
+	/**
+	 *
+	 * @param $post_id
+	 * @return void
+	 */
+	public function tradesafe_payment_gateway_admin_post_action_deliver( $post_id ) {
+		$client = $this->client;
+		$order  = new WC_Order( $post_id );
+
+		if ( ! $order->meta_exists( 'tradesafe_transaction_id' ) ) {
+			return;
+		}
+
+		$transaction = $client->getTransaction( $order->get_meta( 'tradesafe_transaction_id', true ) );
+
+		try {
+			$client->allocationCompleteDelivery( $transaction['allocations'][0]['id'] );
+		} catch ( \Exception $e ) {
+			$logger = wc_get_logger();
+			$logger->error( $e->getMessage() . ': ' . $e->getErrorDetails()['message'] ?? null, array( 'source' => 'tradesafe-payment-gateway' ) );
+
+			$message = sprintf( 'Order could not be marked as delivered. Reason: %s', $e->getMessage() );
+
+			$order->add_order_note( $message );
+		}
+
+		$url = add_query_arg(
+			array(
+				'post'   => $post_id,
+				'action' => 'edit',
+			),
+			admin_url( 'post.php' )
+		);
+
+		wp_redirect( $url );
+		exit;
 	}
 }

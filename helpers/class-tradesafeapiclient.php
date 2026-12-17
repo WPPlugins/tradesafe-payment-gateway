@@ -9,58 +9,78 @@ use GraphQL\RawObject;
 use GraphQL\Variable;
 
 class TradeSafeApiClient {
-
-	private string $clientId;
-	private string $clientSecret;
+	private $clientId;
+	private $clientSecret;
 	private string $clientRedirectUri;
+
+	protected string $gateway;
 
 	private string $apiDomain;
 	private string $authDomain;
 
-	private string $token;
+	private string $user_agent;
 
-	public function __construct() {
+	private string $error;
+
+	public function __construct( $gateway = 'tradesafe' ) {
 		// Domains are in a separate file to help with internal development and testing.
 		require __DIR__ . '/../config.php';
 
-		$settings = get_option( 'woocommerce_tradesafe_settings', array() );
+		if ( file_exists( __DIR__ . '/../config.local.php' ) ) {
+			require __DIR__ . '/../config.local.php';
+		}
 
-		$this->clientId          = $settings['client_id'];
-		$this->clientSecret      = $settings['client_secret'];
+		$this->gateway = $gateway;
+
+		if ( 'tradesafe-relay' === $gateway ) {
+			$baseSettings = get_option( 'woocommerce_tradesafe_settings', array() );
+			$settings     = get_option( 'woocommerce_tradesafe-relay_settings', $baseSettings );
+		} else {
+			$baseSettings = get_option( 'woocommerce_tradesafe-relay_settings', array() );
+			$settings     = get_option( 'woocommerce_tradesafe_settings', $baseSettings );
+		}
+
+		$this->clientId          = $settings['client_id'] ?? null;
+		$this->clientSecret      = $settings['client_secret'] ?? null;
 		$this->clientRedirectUri = site_url( '/tradesafe/oauth/callback/' );
 
 		$this->authDomain = $auth_domain;
+
+		$url_parts        = parse_url( get_site_url() );
+		$this->user_agent = 'WC/' . WC_GATEWAY_TRADESAFE_VERSION . '/' . $url_parts['host'];
 
 		if ( tradesafe_is_prod() ) {
 			$this->apiDomain = $api_domains['prod'];
 		} else {
 			$this->apiDomain = $api_domains['sit'];
 		}
+	}
 
-		$this->token = '';
-		$this->generateToken();
+	public function client() {
+		$token = $this->generateToken();
 
 		$authorizationHeaders = array(
-			'Authorization' => 'Bearer ' . $this->token,
+			'Authorization' => 'Bearer ' . $token,
 		);
 
 		$httpOptions = array(
 			'connect_timeout' => 5,
 			'timeout'         => 15,
 			'headers'         => array(
-				'User-Agent' => 'WooCommerce Plugin - ' . WC_GATEWAY_TRADESAFE_VERSION,
+				'Accept-Encoding' => 'gzip',
+				'User-Agent'      => $this->user_agent,
 			),
 		);
+
 		if ( true === WP_DEBUG ) {
 			$httpOptions['verify'] = false;
 		}
 
-		$this->client = new Client(
+		return new Client(
 			sprintf( '%s/graphql', $this->apiDomain ),
 			$authorizationHeaders,
 			$httpOptions,
 		);
-
 	}
 
 	public function ping() {
@@ -75,6 +95,10 @@ class TradeSafeApiClient {
 				array(
 					'base_uri' => sprintf( '%s/', $this->apiDomain ),
 					'timeout'  => 2.0,
+					'headers'  => array(
+						'Accept-Encoding' => 'gzip',
+						'User-Agent'      => $this->user_agent,
+					),
 				)
 			);
 
@@ -87,6 +111,8 @@ class TradeSafeApiClient {
 			}
 		} catch ( \Exception $e ) {
 			$api_status_reason = $e->getMessage();
+		} catch ( \Throwable $e ) {
+			$api_status_reason = $e->getMessage();
 		}
 
 		try {
@@ -94,6 +120,10 @@ class TradeSafeApiClient {
 				array(
 					'base_uri' => sprintf( '%s/', $this->authDomain ),
 					'timeout'  => 2.0,
+					'headers'  => array(
+						'Accept-Encoding' => 'gzip',
+						'User-Agent'      => $this->user_agent,
+					),
 				)
 			);
 
@@ -106,6 +136,8 @@ class TradeSafeApiClient {
 			}
 		} catch ( \Exception $e ) {
 			$auth_status_reason = $e->getMessage();
+		} catch ( \Throwable $e ) {
+			$auth_status_reason = 'Authentication Failed';
 		}
 
 		return array(
@@ -123,26 +155,28 @@ class TradeSafeApiClient {
 	}
 
 	public function production() {
-		try {
-			$info = $this->clientInfo();
-
-			if ( isset( $info['production'] ) ) {
-				return $info['production'];
-			}
-
-			return false;
-		} catch ( \Exception $e ) {
-			return false;
-		}
+		return tradesafe_is_prod();
 	}
 
-	public function generateToken( $force = false ) {
-		if ( get_transient( 'tradesafe_client_token' ) && $force !== true ) {
-			$this->token = get_transient( 'tradesafe_client_token' );
-			return;
+	public function generateToken() {
+		$tradesafe_token = get_option( 'tradesafe_api_access' );
+
+		if ( is_array( $tradesafe_token )
+			&& isset( $tradesafe_token['expires'] )
+			&& $tradesafe_token['expires'] > ( time() + 120 ) ) {
+			return $tradesafe_token['token'];
 		}
 
 		try {
+			$httpClient = new \GuzzleHttp\Client(
+				array(
+					'headers' => array(
+						'Accept-Encoding' => 'gzip',
+						'User-Agent'      => $this->user_agent,
+					),
+				)
+			);
+
 			$provider = new \League\OAuth2\Client\Provider\GenericProvider(
 				array(
 					'clientId'                => $this->clientId,
@@ -150,17 +184,35 @@ class TradeSafeApiClient {
 					'urlAuthorize'            => $this->authDomain . '/oauth/authorize',
 					'urlAccessToken'          => $this->authDomain . '/oauth/token',
 					'urlResourceOwnerDetails' => $this->authDomain . '/oauth/resource',
+				),
+				array(
+					'httpClient' => $httpClient,
 				)
 			);
 
 			$access_token = $provider->getAccessToken( 'client_credentials' );
 
-			$this->token = $access_token->getToken();
+			update_option(
+				'tradesafe_api_access',
+				array(
+					'token'   => $access_token->getToken(),
+					'expires' => $access_token->getExpires(),
+				)
+			);
 
-			$expires = $access_token->getExpires() - time() - 30;
-			set_transient( 'tradesafe_client_token', $this->token, $expires );
+			return $access_token->getToken();
 		} catch ( \Exception $e ) {
 			$this->error = $e->getMessage();
+
+			error_log( $e->getMessage() );
+
+			return null;
+		} catch ( \Throwable $e ) {
+			$this->error = $e->getMessage();
+
+			error_log( $e->getMessage() );
+
+			return null;
 		}
 	}
 
@@ -176,16 +228,16 @@ class TradeSafeApiClient {
 		$gql->setSelectionSet(
 			array(
 				( new Query( 'enumValues' ) )
-				->setSelectionSet(
-					array(
-						'name',
-						'description',
-					)
-				),
+					->setSelectionSet(
+						array(
+							'name',
+							'description',
+						)
+					),
 			)
 		);
 
-		$response = $this->client->runQuery( $gql, true );
+		$response = $this->client()->runQuery( $gql, true );
 		$data     = $response->getData();
 
 		$options = array();
@@ -208,11 +260,15 @@ class TradeSafeApiClient {
 				)
 			);
 
-			$response = $this->client->runQuery( $gql, true );
+			$response = $this->client()->runQuery( $gql, true );
 			$result   = $response->getData();
 
 			return $this->getToken( $result['apiProfile']['token'] );
 		} catch ( \Exception $e ) {
+			return array(
+				'error' => $e->getMessage(),
+			);
+		} catch ( \Throwable $e ) {
 			return array(
 				'error' => $e->getMessage(),
 			);
@@ -224,43 +280,46 @@ class TradeSafeApiClient {
 			return get_transient( 'tradesafe_client_info' );
 		}
 
-			$gql = ( new Query( 'clientInfo' ) );
+		$gql = ( new Query( 'clientInfo' ) );
 
-			$gql->setSelectionSet(
-				array(
-					'id',
-					'name',
-					'callback',
-					'organizationId',
-					'production',
-				)
-			);
+		$gql->setSelectionSet(
+			array(
+				'id',
+				'name',
+				'callback',
+				'organizationId',
+				'production',
+			)
+		);
 
 		try {
-			$response = $this->client->runQuery( $gql, true );
+			$response = $this->client()->runQuery( $gql, true );
 			$result   = $response->getData();
 
 			set_transient( 'tradesafe_client_info', $result['clientInfo'], 600 );
 
 			return $result['clientInfo'];
 		} catch ( \Exception $e ) {
+			error_log( $e->getMessage() );
+			return array();
+		} catch ( \Throwable $e ) {
+			error_log( $e->getMessage() );
 			return array();
 		}
 	}
 
-	public function getToken( $id ) {
+	public function getToken( $id, $bankAccount = false ) {
 		$gql = ( new Query( 'token' ) );
 
 		$gql->setArguments( array( 'id' => $id ) );
 
-		$gql->setSelectionSet(
-			array(
-				'id',
-				'name',
-				'reference',
-				'balance',
-				'valid',
-				( new Query( 'user' ) )
+		$query = array(
+			'id',
+			'name',
+			'reference',
+			'balance',
+			'valid',
+			( new Query( 'user' ) )
 				->setSelectionSet(
 					array(
 						'givenName',
@@ -272,7 +331,7 @@ class TradeSafeApiClient {
 						'idCountry',
 					)
 				),
-				( new Query( 'organization' ) )
+			( new Query( 'organization' ) )
 				->setSelectionSet(
 					array(
 						'name',
@@ -282,17 +341,7 @@ class TradeSafeApiClient {
 						'taxNumber',
 					)
 				),
-				( new Query( 'bankAccount' ) )
-				->setSelectionSet(
-					array(
-						'accountNumber',
-						'accountType',
-						'bank',
-						'branchCode',
-						'bankName',
-					)
-				),
-				( new Query( 'settings' ) )
+			( new Query( 'settings' ) )
 				->setSelectionSet(
 					array(
 						( new Query( 'payout' ) )
@@ -303,15 +352,33 @@ class TradeSafeApiClient {
 							),
 					)
 				),
-			)
 		);
 
+		if ( $bankAccount ) {
+			$query[] = ( new Query( 'bankAccount' ) )
+				->setSelectionSet(
+					array(
+						'accountNumber',
+						'accountType',
+						'bank',
+						'branchCode',
+						'bankName',
+					)
+				);
+		}
+
+		$gql->setSelectionSet( $query );
+
 		try {
-			$response = $this->client->runQuery( $gql, true );
+			$response = $this->client()->runQuery( $gql, true );
 			$result   = $response->getData();
 
 			return $result['token'];
 		} catch ( \Exception $e ) {
+			error_log( $e->getMessage() );
+			return null;
+		} catch ( \Throwable $e ) {
+			error_log( $e->getMessage() );
 			return null;
 		}
 	}
@@ -347,39 +414,39 @@ class TradeSafeApiClient {
 				'balance',
 				'valid',
 				( new Query( 'user' ) )
-				->setSelectionSet(
-					array(
-						'givenName',
-						'familyName',
-						'email',
-						'mobile',
-						'idNumber',
-					)
-				),
+					->setSelectionSet(
+						array(
+							'givenName',
+							'familyName',
+							'email',
+							'mobile',
+							'idNumber',
+						)
+					),
 				( new Query( 'organization' ) )
-				->setSelectionSet(
-					array(
-						'name',
-						'tradeName',
-						'type',
-						'registration',
-						'taxNumber',
-					)
-				),
+					->setSelectionSet(
+						array(
+							'name',
+							'tradeName',
+							'type',
+							'registration',
+							'taxNumber',
+						)
+					),
 				( new Query( 'bankAccount' ) )
-				->setSelectionSet(
-					array(
-						'accountNumber',
-						'accountType',
-						'bank',
-						'branchCode',
-						'bankName',
-					)
-				),
+					->setSelectionSet(
+						array(
+							'accountNumber',
+							'accountType',
+							'bank',
+							'branchCode',
+							'bankName',
+						)
+					),
 			)
 		);
 
-		$response = $this->client->runQuery( $gql, true, $variables );
+		$response = $this->client()->runQuery( $gql, true, $variables );
 		$result   = $response->getData();
 
 		return $result['tokenCreate'];
@@ -424,39 +491,39 @@ class TradeSafeApiClient {
 				'balance',
 				'valid',
 				( new Query( 'user' ) )
-				->setSelectionSet(
-					array(
-						'givenName',
-						'familyName',
-						'email',
-						'mobile',
-						'idNumber',
-					)
-				),
+					->setSelectionSet(
+						array(
+							'givenName',
+							'familyName',
+							'email',
+							'mobile',
+							'idNumber',
+						)
+					),
 				( new Query( 'organization' ) )
-				->setSelectionSet(
-					array(
-						'name',
-						'tradeName',
-						'type',
-						'registration',
-						'taxNumber',
-					)
-				),
+					->setSelectionSet(
+						array(
+							'name',
+							'tradeName',
+							'type',
+							'registration',
+							'taxNumber',
+						)
+					),
 				( new Query( 'bankAccount' ) )
-				->setSelectionSet(
-					array(
-						'accountNumber',
-						'accountType',
-						'bank',
-						'branchCode',
-						'bankName',
-					)
-				),
+					->setSelectionSet(
+						array(
+							'accountNumber',
+							'accountType',
+							'bank',
+							'branchCode',
+							'bankName',
+						)
+					),
 			)
 		);
 
-		$response = $this->client->runQuery( $gql, true, $variables );
+		$response = $this->client()->runQuery( $gql, true, $variables );
 		$result   = $response->getData();
 
 		return $result['tokenUpdate'];
@@ -472,16 +539,46 @@ class TradeSafeApiClient {
 				'id',
 				'state',
 				( new Query( 'allocations' ) )
-				->setSelectionSet(
-					array(
-						'id',
-						'state',
-					)
-				),
+					->setSelectionSet(
+						array(
+							'id',
+							'state',
+						)
+					),
+				( new Query( 'parties' ) )
+					->setSelectionSet(
+						array(
+							'id',
+							'role',
+							( new Query( 'details' ) )
+								->setSelectionSet(
+									array(
+										'tokenId',
+									)
+								),
+							( new Query( 'calculation' ) )
+								->setSelectionSet(
+									array(
+										'payout',
+									)
+								),
+							( new Query( 'settings' ) )
+								->setSelectionSet(
+									array(
+										( new Query( 'payout' ) )
+											->setSelectionSet(
+												array(
+													'interval',
+												)
+											),
+									)
+								),
+						)
+					),
 			)
 		);
 
-		$response = $this->client->runQuery( $gql, true );
+		$response = $this->client()->runQuery( $gql, true );
 		$result   = $response->getData();
 
 		return $result['transaction'];
@@ -592,148 +689,148 @@ class TradeSafeApiClient {
 				'industry',
 				'feeAllocation',
 				( new Query( 'parties' ) )
-				->setSelectionSet(
-					array(
-						'id',
-						'name',
-						'role',
-						( new Query( 'details' ) )
-						->setSelectionSet(
-							array(
-								( new Query( 'user' ) )
+					->setSelectionSet(
+						array(
+							'id',
+							'name',
+							'role',
+							( new Query( 'details' ) )
 								->setSelectionSet(
 									array(
-										'givenName',
-										'familyName',
-										'email',
+										( new Query( 'user' ) )
+											->setSelectionSet(
+												array(
+													'givenName',
+													'familyName',
+													'email',
+												)
+											),
+										( new Query( 'organization' ) )
+											->setSelectionSet(
+												array(
+													'name',
+													'tradeName',
+													'type',
+													'registration',
+													'taxNumber',
+												)
+											),
 									)
 								),
-								( new Query( 'organization' ) )
+							( new Query( 'calculation' ) )
 								->setSelectionSet(
 									array(
-										'name',
-										'tradeName',
-										'type',
-										'registration',
-										'taxNumber',
+										'payout',
+										'totalFee',
 									)
 								),
-							)
-						),
-						( new Query( 'calculation' ) )
-						->setSelectionSet(
-							array(
-								'payout',
-								'totalFee',
-							)
-						),
-						'fee',
-						'feeType',
-						'feeAllocation',
-					)
-				),
+							'fee',
+							'feeType',
+							'feeAllocation',
+						)
+					),
 				( new Query( 'allocations' ) )
-				->setSelectionSet(
-					array(
-						'id',
-						'title',
-						'description',
-						'value',
-						( new Query( 'amendments' ) )
-						->setSelectionSet(
-							array(
-								'id',
-								'value',
-							)
-						),
-					)
-				),
+					->setSelectionSet(
+						array(
+							'id',
+							'title',
+							'description',
+							'value',
+							( new Query( 'amendments' ) )
+								->setSelectionSet(
+									array(
+										'id',
+										'value',
+									)
+								),
+						)
+					),
 				( new Query( 'deposits' ) )
-				->setSelectionSet(
-					array(
-						'id',
-						'value',
-						'method',
-						'processed',
-						'paymentLink',
-					)
-				),
+					->setSelectionSet(
+						array(
+							'id',
+							'value',
+							'method',
+							'processed',
+							'paymentLink',
+						)
+					),
 				( new Query( 'calculation' ) )
-				->setSelectionSet(
-					array(
-						'baseValue',
-						'totalValue',
-						'totalDeposits',
-						'processingFeePercentage',
-						'processingFeeValue',
-						'processingFeeVat',
-						'processingFeeTotal',
-						( new Query( 'gatewayProcessingFees' ) )
-						->setSelectionSet(
-							array(
-								( new Query( 'manualEft' ) )
+					->setSelectionSet(
+						array(
+							'baseValue',
+							'totalValue',
+							'totalDeposits',
+							'processingFeePercentage',
+							'processingFeeValue',
+							'processingFeeVat',
+							'processingFeeTotal',
+							( new Query( 'gatewayProcessingFees' ) )
 								->setSelectionSet(
 									array(
-										'processingFee',
-										'totalValue',
+										( new Query( 'manualEft' ) )
+											->setSelectionSet(
+												array(
+													'processingFee',
+													'totalValue',
+												)
+											),
+										( new Query( 'ecentric' ) )
+											->setSelectionSet(
+												array(
+													'processingFee',
+													'totalValue',
+												)
+											),
+										( new Query( 'ozow' ) )
+											->setSelectionSet(
+												array(
+													'processingFee',
+													'totalValue',
+												)
+											),
+										( new Query( 'snapscan' ) )
+											->setSelectionSet(
+												array(
+													'processingFee',
+													'totalValue',
+												)
+											),
 									)
 								),
-								( new Query( 'ecentric' ) )
+							( new Query( 'parties' ) )
 								->setSelectionSet(
 									array(
+										'role',
+										'deposit',
+										'payout',
+										'commission',
 										'processingFee',
-										'totalValue',
+										'agentFee',
+										'beneficiaryFee',
+										'totalFee',
 									)
 								),
-								( new Query( 'ozow' ) )
+							( new Query( 'allocations' ) )
 								->setSelectionSet(
 									array(
+										'value',
+										'units',
+										'unitCost',
+										'refund',
+										'payout',
+										'fee',
 										'processingFee',
-										'totalValue',
 									)
 								),
-								( new Query( 'snapscan' ) )
-								->setSelectionSet(
-									array(
-										'processingFee',
-										'totalValue',
-									)
-								),
-							)
-						),
-						( new Query( 'parties' ) )
-						->setSelectionSet(
-							array(
-								'role',
-								'deposit',
-								'payout',
-								'commission',
-								'processingFee',
-								'agentFee',
-								'beneficiaryFee',
-								'totalFee',
-							)
-						),
-						( new Query( 'allocations' ) )
-						->setSelectionSet(
-							array(
-								'value',
-								'units',
-								'unitCost',
-								'refund',
-								'payout',
-								'fee',
-								'processingFee',
-							)
-						),
-					)
-				),
+						)
+					),
 				'createdAt',
 				'updatedAt',
 			)
 		);
 
-		$response = $this->client->runQuery( $gql, true );
+		$response = $this->client()->runQuery( $gql, true );
 
 		$result = $response->getData();
 
@@ -769,7 +866,7 @@ class TradeSafeApiClient {
 			)
 		);
 
-		$response = $this->client->runQuery( $gql, true, $variables );
+		$response = $this->client()->runQuery( $gql, true, $variables );
 		$result   = $response->getData();
 
 		return $result['transactionCancel'];
@@ -790,7 +887,7 @@ class TradeSafeApiClient {
 
 		$gql->setArguments( array( 'transactionId' => '$transactionId' ) );
 
-		$response = $this->client->runQuery( $gql, true, $variables );
+		$response = $this->client()->runQuery( $gql, true, $variables );
 		$result   = $response->getData();
 
 		return $result['checkoutLink'];
@@ -808,10 +905,28 @@ class TradeSafeApiClient {
 			)
 		);
 
-		$response = $this->client->runQuery( $gql, true );
+		$response = $this->client()->runQuery( $gql, true );
 		$result   = $response->getData();
 
 		return $result['allocationStartDelivery'];
+	}
+
+	public function allocationInTransit( $id ) {
+		$gql = ( new Mutation( 'allocationInTransit' ) );
+
+		$gql->setArguments( array( 'id' => $id ) );
+
+		$gql->setSelectionSet(
+			array(
+				'id',
+				'state',
+			)
+		);
+
+		$response = $this->client()->runQuery( $gql, true );
+		$result   = $response->getData();
+
+		return $result['allocationInTransit'];
 	}
 
 	public function allocationCompleteDelivery( $id ) {
@@ -826,7 +941,7 @@ class TradeSafeApiClient {
 			)
 		);
 
-		$response = $this->client->runQuery( $gql, true );
+		$response = $this->client()->runQuery( $gql, true );
 		$result   = $response->getData();
 
 		return $result['allocationCompleteDelivery'];
@@ -844,23 +959,24 @@ class TradeSafeApiClient {
 			)
 		);
 
-		$response = $this->client->runQuery( $gql, true );
+		$response = $this->client()->runQuery( $gql, true );
 		$result   = $response->getData();
 
 		return $result['allocationAcceptDelivery'];
 	}
 
-	public function tokenAccountWithdraw( $id, $value ) {
+	public function tokenAccountWithdraw( $id, $value, $rtc = false ) {
 		$gql = ( new Mutation( 'tokenAccountWithdraw' ) );
 
 		$gql->setArguments(
 			array(
 				'id'    => $id,
 				'value' => $value,
+				'rtc'   => $rtc,
 			)
 		);
 
-		$response = $this->client->runQuery( $gql, true );
+		$response = $this->client()->runQuery( $gql, true );
 		$result   = $response->getData();
 
 		return $result['tokenAccountWithdraw'];

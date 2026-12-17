@@ -1,35 +1,36 @@
 <?php
 /**
  * Plugin Name: TradeSafe Payment Gateway
- * Plugin URI: https://developer.tradesafe.co.za/docs/1.2/plugins/woocommerce
- * Description: Process payments using the TradeSafe as a payments provider.
- * Version: 2.5.0
+ * Plugin URI: https://docs.tradesafe.co.za/plugins/woocommerce/
+ * Description: Process secure payments with TradeSafe. Customers can make payment either through Card, EFT, Instant EFT, Buy Now Pay Later, or QR code enabled devices. Give your store instant credibility. TradeSafe is backed by Standard Bank.
+ * Version: 3.0.2
  * Author: TradeSafe Escrow
  * Author URI: https://www.tradesafe.co.za
  * Text Domain: tradesafe-payment-gateway
- * Requires at least: 5.5
- * Requires PHP: 7.4
- * Tested up to: 6.0
- * WC tested up to: 6.1
- * WC requires at least: 4.6
+ * Requires Plugins: woocommerce
+ * Requires at least: 6.0
+ * Requires PHP: 8.0
+ * Tested up to: 7.2
+ * WC tested up to: 11.3
+ * WC requires at least: 9.0
  *
  * @package TradeSafe Payment Gateway
  */
 
 defined( 'ABSPATH' ) || exit;
+define( 'WC_GATEWAY_TRADESAFE_VERSION', '3.0.2' );
+define( 'TRADESAFE_PAYMENT_GATEWAY_BASE_DIR', untrailingslashit( plugin_dir_url( __FILE__ ) ) );
+define( 'TRADESAFE_PAYMENT_GATEWAY_PATH', untrailingslashit( plugin_dir_path( __FILE__ ) ) );
 
 /**
  * Initialize the gateway.
  *
  * @since 1.0.0
  */
-function woocommerce_tradesafe_init() {
+function tradesafe_payment_gateway_init() {
 	if ( ! class_exists( 'WC_Payment_Gateway' ) ) {
 		return;
 	}
-
-	define( 'WC_GATEWAY_TRADESAFE_VERSION', '2.5.0' );
-	define( 'TRADESAFE_PAYMENT_GATEWAY_BASE_DIR', untrailingslashit( plugin_dir_url( __FILE__ ) ) );
 
 	$autoloader = dirname( __DIR__ ) . DIRECTORY_SEPARATOR . plugin_basename( __DIR__ ) . '/vendor/autoload.php';
 
@@ -64,16 +65,21 @@ function woocommerce_tradesafe_init() {
 	require_once plugin_basename( 'src/class-tradesafedokan.php' );
 	require_once plugin_basename( 'src/class-tradesafeprofile.php' );
 	require_once plugin_basename( 'src/class-wc-gateway-tradesafe.php' );
+	require_once plugin_basename( 'src/class-wc-gateway-tradesafe-relay.php' );
 	require_once plugin_basename( 'helpers/class-tradesafeapiclient.php' );
 
+	add_action( 'init', array( 'TradeSafe', 'init' ) );
+	add_action( 'init', array( 'TradeSafeProfile', 'init' ) );
+	add_action( 'init', array( 'TradeSafeDokan', 'init' ) );
+
 	load_plugin_textdomain( 'tradesafe-payment-gateway', false, trailingslashit( dirname( plugin_basename( __FILE__ ) ) ) );
-	add_filter( 'woocommerce_payment_gateways', 'woocommerce_tradesafe_add_gateway' );
+	add_filter( 'woocommerce_payment_gateways', 'tradesafe_payment_gateway_add' );
 }
 
-add_action( 'plugins_loaded', 'woocommerce_tradesafe_init', 0 );
-add_action( 'init', array( 'TradeSafe', 'init' ) );
-add_action( 'init', array( 'TradeSafeProfile', 'init' ) );
-add_action( 'init', array( 'TradeSafeDokan', 'init' ) );
+add_action( 'plugins_loaded', 'tradesafe_payment_gateway_init', 10 );
+add_action( 'plugins_loaded', 'tradesafe_payment_gateway_update_db_check', 15 );
+add_action( 'before_woocommerce_init', 'tradesafe_payment_gateway_declare_feature_compatibility' );
+add_action( 'woocommerce_blocks_loaded', 'tradesafe_payment_gateway_woocommerce_blocks_support' );
 
 /**
  * Add action links to the entry on the plugin page.
@@ -129,8 +135,10 @@ add_filter( 'plugin_row_meta', 'tradesafe_payment_gateway_plugin_row_meta', 10, 
  * @param array $methods Array of payment gateway methods.
  * @since 1.0.0
  */
-function woocommerce_tradesafe_add_gateway( $methods ) {
+function tradesafe_payment_gateway_add( $methods ) {
 	$methods[] = 'WC_Gateway_TradeSafe';
+	$methods[] = 'WC_Gateway_TradeSafe_Relay';
+
 	return $methods;
 }
 
@@ -269,7 +277,7 @@ function tradesafe_token_meta_key(): string {
  * @return string
  * @throws Exception
  */
-function tradesafe_get_token_id( int $user_id ): string {
+function tradesafe_get_token_id( int $user_id ): ?string {
 	$token = get_user_meta( $user_id, tradesafe_token_meta_key(), true );
 
 	if ( ! empty( $token ) ) {
@@ -302,13 +310,107 @@ function tradesafe_get_token_id( int $user_id ): string {
 			null,
 			$payout_interval
 		);
+
+		$customer->update_meta_data( tradesafe_token_meta_key(), sanitize_text_field( $token_data['id'] ) );
+		$customer->save_meta_data();
+
+		return sanitize_text_field( $token_data['id'] );
 	} catch ( \GraphQL\Exception\QueryError $e ) {
 		$logger = wc_get_logger();
-		$logger->error( $e->getMessage() . ': ' . $e->getErrorDetails()['debugMessage'] ?? null, array( 'source' => 'tradesafe-payment-gateway' ) );
+		$logger->error( $e->getMessage() . ': ' . $e->getErrorDetails()['message'] ?? null, array( 'source' => 'tradesafe-payment-gateway' ) );
+	} catch ( \Exception $e ) {
+		$logger = wc_get_logger();
+		$logger->error( $e->getMessage() ?? null, array( 'source' => 'tradesafe-payment-gateway' ) );
+	} catch ( \Throwable $e ) {
+		$logger = wc_get_logger();
+		$logger->error( $e->getMessage() ?? null, array( 'source' => 'tradesafe-payment-gateway' ) );
 	}
 
-	$customer->update_meta_data( tradesafe_token_meta_key(), sanitize_text_field( $token_data['id'] ) );
-	$customer->save_meta_data();
+	return null;
+}
 
-	return sanitize_text_field( $token_data['id'] );
+/**
+ * Get or create token ID for user.
+ *
+ * @param int $user_id
+ * @return string
+ */
+function tradesafe_get_token( int $user_id ): ?array {
+	try {
+		$tokenId = get_user_meta( $user_id, tradesafe_token_meta_key(), true );
+
+		// If Token was not found for user create one and return the id
+		$client = new \TradeSafe\Helpers\TradeSafeApiClient();
+
+		return $client->getToken( $tokenId );
+	} catch ( \GraphQL\Exception\QueryError $e ) {
+		$logger = wc_get_logger();
+		$logger->error( $e->getMessage() . ': ' . $e->getErrorDetails()['message'] ?? null, array( 'source' => 'tradesafe-payment-gateway' ) );
+	} catch ( \Exception $e ) {
+		$logger = wc_get_logger();
+		$logger->error( $e->getMessage() ?? null, array( 'source' => 'tradesafe-payment-gateway' ) );
+	} catch ( \Throwable $e ) {
+		$logger = wc_get_logger();
+		$logger->error( $e->getMessage() ?? null, array( 'source' => 'tradesafe-payment-gateway' ) );
+	}
+
+	return null;
+}
+
+/**
+ * Ensure description is updated after plugin update.
+ *
+ * @return void
+ */
+function tradesafe_payment_gateway_update_db_check() {
+	if ( defined( 'WC_GATEWAY_TRADESAFE_VERSION' ) && get_option( 'tradesafe_payment_gateway_version' ) !== WC_GATEWAY_TRADESAFE_VERSION ) {
+		$settings = get_option( 'woocommerce_tradesafe_settings' );
+
+		$settings['description'] = __( 'TradeSafe, backed by Standard Bank, allows for your money to be kept safely until you receive what you ordered. Simply pay using Credit/Debit card, EFT, SnapScan, Ozow, or buy it now and pay later with PayJustNow.', 'tradesafe-payment-gateway' );
+
+		update_option( 'woocommerce_tradesafe_settings', apply_filters( 'woocommerce_settings_api_sanitized_fields_tradesafe', $settings ), 'yes' );
+		update_option( 'tradesafe_payment_gateway_version', WC_GATEWAY_TRADESAFE_VERSION );
+	}
+}
+
+/**
+ * Custom function to register a payment method type
+ */
+function tradesafe_payment_gateway_woocommerce_blocks_support() {
+	if ( class_exists( 'Automattic\WooCommerce\Blocks\Payments\Integrations\AbstractPaymentMethodType' ) ) {
+		require_once TRADESAFE_PAYMENT_GATEWAY_PATH . '/src/class-wc-gateway-tradesafe-blocks-support.php';
+		require_once TRADESAFE_PAYMENT_GATEWAY_PATH . '/src/class-wc-gateway-tradesafe-relay-blocks-support.php';
+
+		add_action(
+			'woocommerce_blocks_payment_method_type_registration',
+			function ( Automattic\WooCommerce\Blocks\Payments\PaymentMethodRegistry $payment_method_registry ) {
+				$payment_method_registry->register( new WC_Gateway_TradeSafe_Blocks_Support() );
+			}
+		);
+
+		add_action(
+			'woocommerce_blocks_payment_method_type_registration',
+			function ( Automattic\WooCommerce\Blocks\Payments\PaymentMethodRegistry $payment_method_registry ) {
+				$payment_method_registry->register( new WC_Gateway_TradeSafe_Relay_Blocks_Support() );
+			}
+		);
+	}
+}
+
+/**
+ * Declares compatibility with Woocommerce features.
+ *
+ * List of features:
+ * - custom_order_tables
+ *
+ * @return void
+ */
+function tradesafe_payment_gateway_declare_feature_compatibility() {
+	if ( class_exists( \Automattic\WooCommerce\Utilities\FeaturesUtil::class ) ) {
+		\Automattic\WooCommerce\Utilities\FeaturesUtil::declare_compatibility(
+			'custom_order_tables',
+			__FILE__,
+			true
+		);
+	}
 }
